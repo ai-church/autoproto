@@ -17,7 +17,7 @@ Usage: scripts/check-upstream.sh [--issue] [--print-issue] [--no-fetch] [--layer
 
   --issue        when the layers differ, open or update the upstream-sync issue
   --print-issue  print the issue's title and text instead of calling gh
-  --no-fetch     do not fetch; use refs/tdlib/master as it is
+  --no-fetch     do not fetch; use refs/remotes/upstream/master as it is
   --layer N      take N as autoproto's layer instead of reading it (for tests)
 EOF
 }
@@ -40,9 +40,9 @@ done
 
 cd "$(git rev-parse --show-toplevel)"
 
-# Fetch by URL into a ref of our own: no remote is added or used.
+# Fetch by URL, not through a remote (which may have a push address).
 if [ "$fetch" = 1 ]; then
-  git fetch -q https://github.com/tdlib/td.git +refs/heads/master:refs/tdlib/master
+  git fetch -q https://github.com/tdlib/td.git +refs/heads/master:refs/remotes/upstream/master
 fi
 
 layer_of() {
@@ -50,8 +50,8 @@ layer_of() {
 }
 
 head=$(git rev-parse HEAD)
-up=$(git rev-parse --verify -q refs/tdlib/master) \
-  || { echo "refs/tdlib/master is missing; run without --no-fetch" >&2; exit 2; }
+up=$(git rev-parse --verify -q refs/remotes/upstream/master) \
+  || { echo "refs/remotes/upstream/master is missing; run without --no-fetch" >&2; exit 2; }
 ours=${layer_override:-$(layer_of "$head")}
 theirs=$(layer_of "$up")
 [ -n "$ours" ] && [ -n "$theirs" ] || { echo "cannot read MTPROTO_LAYER" >&2; exit 2; }

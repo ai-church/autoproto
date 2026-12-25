@@ -449,7 +449,7 @@ once by hand. Do not make commits only to keep it alive.
    autoproto removed.
 
    Both scripts fetch upstream by URL (`https://github.com/tdlib/td`, master)
-   into `refs/tdlib/master`. They add no remote and never push.
+   into `refs/remotes/upstream/master`. They add no remote and never push.
 3. Resolve what it lists, build, run the tests, commit the merge, and open a
    pull request. Merge it with a merge commit, never a squash.
 

@@ -14,6 +14,7 @@
 # path in upstream's tree that autoproto's master does not have.
 
 CHANGELOG.md
+benchmark/bench_db.cpp
 benchmark/bench_misc.cpp
 benchmark/bench_tddb.cpp
 benchmark/check_proxy.cpp

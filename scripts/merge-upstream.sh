@@ -26,7 +26,7 @@ Usage: scripts/merge-upstream.sh [--dry-run] [--no-fetch] [--upstream REF] [--ba
   --dry-run       merge in a temporary worktree, report, and remove it;
                   the current checkout is not touched
   --no-fetch      do not fetch; use REF as it is
-  --upstream REF  what to merge (default: refs/tdlib/master, which the
+  --upstream REF  what to merge (default: refs/remotes/upstream/master, which the
                   fetch updates from https://github.com/tdlib/td master)
   --base REF      with --dry-run: the commit to merge into (default: HEAD)
 EOF
@@ -34,7 +34,7 @@ EOF
 
 dry_run=0
 fetch=1
-upstream_ref=refs/tdlib/master
+upstream_ref=refs/remotes/upstream/master
 base_ref=HEAD
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -57,10 +57,10 @@ if [ "$base_ref" != HEAD ] && [ "$dry_run" = 0 ]; then
   echo "--base works only with --dry-run" >&2; exit 2
 fi
 
-# Fetch by URL into a ref of our own: no remote is added or used, so nothing
-# here can push, and nothing points at the wrong repository.
+# Fetch by URL, not through a remote: an "upstream" remote that someone added
+# by hand may still have a push address, and the URL cannot point elsewhere.
 if [ "$fetch" = 1 ]; then
-  git fetch -q https://github.com/tdlib/td.git +refs/heads/master:refs/tdlib/master
+  git fetch -q https://github.com/tdlib/td.git +refs/heads/master:refs/remotes/upstream/master
 fi
 
 up=$(git rev-parse --verify -q "$upstream_ref^{commit}") \
