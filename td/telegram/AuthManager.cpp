@@ -64,7 +64,7 @@ void AuthManager::send_code(string phone_number) {
 void AuthManager::check_code(string code) {
   net_query_type_ = NetQueryType::SignIn;
   auto query = G()->net_query_creator().create_unauth(telegram_api::auth_signIn(
-      telegram_api::auth_signIn::PHONE_CODE_MASK, phone_number_, phone_code_hash_, std::move(code), nullptr));
+      0, phone_number_, phone_code_hash_, std::move(code), nullptr));
   net_query_id_ = query->id();
   G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }

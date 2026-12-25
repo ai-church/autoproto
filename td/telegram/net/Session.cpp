@@ -14,11 +14,9 @@
 #include "td/telegram/net/NetQuery.h"
 #include "td/telegram/net/NetQueryDispatcher.h"
 #include "td/telegram/net/NetType.h"
-#include "td/telegram/SimBindingManager.h"
 #include "td/telegram/StateManager.h"
 #include "td/telegram/telegram_api.h"
 #include "td/telegram/UniqueId.h"
-#include "td/telegram/UserManager.h"
 
 #include "td/mtproto/DhCallback.h"
 #include "td/mtproto/Handshake.h"
@@ -943,9 +941,9 @@ void Session::on_message_result_error(mtproto::MessageId message_id, int error_c
   // UNAUTHORIZED
   if (error_code == 401 && message != "SESSION_PASSWORD_NEEDED") {
     if (message == "SIM_BIND_REQUIRED") {
-      // the session remains authorized, but can't be used until the SIM card is verified
+      // the session remains authorized, but can't be used until the SIM card is verified;
+      // autoproto has no SimBindingManager, so the error only goes back to the caller
       error_code = 400;
-      send_closure(G()->sim_binding_manager(), &SimBindingManager::on_sim_bind_required_error);
     } else if (auth_data_.use_pfs() && message == Slice("AUTH_KEY_PERM_EMPTY")) {
       LOG(INFO) << "Receive AUTH_KEY_PERM_EMPTY in session " << auth_data_.get_session_id() << " for auth key "
                 << auth_data_.get_tmp_auth_key().id();
@@ -979,9 +977,6 @@ void Session::on_message_result_error(mtproto::MessageId message_id, int error_c
         on_session_failed(Status::OK());
       }
     }
-  }
-  if (error_code == 420 && message == "FROZEN_METHOD_INVALID") {
-    send_closure(G()->user_manager(), &UserManager::on_frozen_method_invalid_error);
   }
   if (error_code == 400 && (message == "CONNECTION_NOT_INITED" || message == "CONNECTION_LAYER_INVALID")) {
     LOG(WARNING) << "Receive " << message;

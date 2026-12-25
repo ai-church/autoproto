@@ -65,7 +65,8 @@ static void send_text(::mtproto::Client *client, int64 user_id, int64 access_has
                                                   nullptr,  // quick_reply_shortcut
                                                   0,        // effect
                                                   0,        // allow_paid_stars
-                                                  nullptr   // suggested_post
+                                                  nullptr,  // suggested_post
+                                                  nullptr   // rich_message
       );
 
   client->send(std::move(send_msg), [user_id](td::Result<api::object_ptr<api::Updates>> result) {
