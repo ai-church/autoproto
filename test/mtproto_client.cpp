@@ -9,6 +9,7 @@
 //
 #include "mtproto/Client.h"
 
+#include "td/telegram/AuthManager.h"
 #include "td/telegram/Global.h"
 #include "td/telegram/MtprotoClient.h"
 #include "td/telegram/telegram_api.h"
