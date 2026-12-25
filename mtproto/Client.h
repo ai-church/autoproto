@@ -17,7 +17,12 @@
 //   client->run();
 //
 // Session persistence: set Options::session_data to previously exported binary.
-// After auth, call export_session() to get the current session for saving.
+// After auth, call export_session() from a callback or a tick to get the current
+// session for saving. After run() returns, export_session() gives an empty string.
+//
+// Threads: send() may only be called on the client's thread, which runs every
+// callback: auth state, updates, answers and ticks. Use on_tick() for work that
+// is not an answer to something.
 //
 #pragma once
 
@@ -49,6 +54,10 @@ class Client {
     string system_language_code = "en";
     string language_code = "en";
     string session_data;  // if non-empty, raw binary session data to restore
+    // On updatesTooLong, fetch what was missed with updates.getState and updates.getDifference.
+    // If false, updatesTooLong is passed to the update handler like any other update.
+    bool sync_on_updates_too_long = true;
+    bool use_network = true;  // false: never connect to Telegram (for offline tests)
   };
 
   // Create a new client instance
@@ -73,10 +82,16 @@ class Client {
   // Set handler for incoming server updates
   void on_update(std::function<void(tl_object_ptr<td::telegram_api::Updates>)> handler);
 
-  // Auth state callback: state 0=WaitPhone, 1=WaitCode, 2=Ok, 3=Error, 4=WaitPassword
+  // Auth state callback: state 0=WaitPhone, 1=WaitCode, 2=Ok, 3=Error, 4=WaitPassword,
+  // 5=LoggedOut (the authorization was valid and is lost; info is the reason; sign in anew)
   void on_auth_state(std::function<void(int state, const string &info)> handler);
 
-  // Export current session as raw binary (call from auth callback or after run)
+  // Call handler every interval_seconds on the client's thread, from run() until it ends,
+  // also before sign-in; send() and stop() may be called from it. Set before run().
+  void on_tick(double interval_seconds, std::function<void()> handler);
+
+  // Export current session as raw binary; call from a callback or a tick.
+  // After run() has returned it is empty.
   string export_session();
 
   // Send a typed MTProto request; callback receives the parsed response

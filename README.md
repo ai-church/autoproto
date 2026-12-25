@@ -142,6 +142,9 @@ struct Options {
   string system_language_code = "en";
   string language_code = "en";
   string session_data;           // raw binary from export_session()
+  bool sync_on_updates_too_long = true;  // on updatesTooLong, run updates.getState + updates.getDifference;
+                                         // if false, updatesTooLong goes to the update handler
+  bool use_network = true;       // false: never connect (for offline tests)
 };
 ```
 
@@ -156,6 +159,7 @@ struct Options {
 | `void submit_password(string)`                   | Submit the 2FA password (thread-safe)             |
 | `void on_update(handler)`                        | Set callback for incoming `telegram_api::Updates` |
 | `void on_auth_state(handler)`                    | Set callback for auth state transitions           |
+| `void on_tick(double seconds, handler)`          | Call handler every `seconds` on the client thread |
 | `string export_session()`                        | Export current session as raw binary              |
 | `void send<T>(object_ptr<T>, callback)`          | Send a typed MTProto request                      |
 | `void run()`                                     | Run the event loop (blocks until `stop()`)        |
@@ -182,6 +186,16 @@ void send(td::telegram_api::object_ptr<T> function,
 | 2     | Ok              | Authenticated                              |
 | 3     | Error           | Failed — `info` contains the error message |
 | 4     | WaitPassword    | 2FA password required                      |
+| 5     | LoggedOut       | Authorization was valid and is lost — `info` gives the reason; sign in anew |
+
+### Threads
+
+`send()` may only be called on the client's thread: from a callback (auth
+state, update, answer) or from a tick. `run()` blocks the calling thread; work
+that is not an answer to something belongs in `on_tick()`, which also runs
+before sign-in and wakes an idle client. `stop()` from a tick or a callback
+ends `run()` within one tick interval. Requests still in flight when `run()`
+ends get their callback with an error.
 
 ## Session Management
 
@@ -191,7 +205,9 @@ autoproto does **not** write any files. Session state lives in memory only
 1. Set `Options::session_data` to a previously exported binary blob before
    calling `run()`.
 2. When auth state reaches `Ok` (state 2), call `export_session()` to get
-   the current session as a raw binary string.
+   the current session as a raw binary string. Call it from a callback or a
+   tick: after `run()` returns it gives an empty string, which must not
+   overwrite a saved session.
 3. Save that string however you like (file, database, KV store).
 
 On the next run, pass the saved data back through `Options::session_data`

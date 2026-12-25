@@ -22,6 +22,8 @@ struct Client::Impl {
   td::MtprotoClient::Options actor_options;
   std::function<void(tl_object_ptr<td::telegram_api::Updates>)> update_handler;
   std::function<void(int, const string &)> auth_state_handler;
+  double tick_interval = 0.0;
+  std::function<void()> tick_handler;
   string bot_token;
   string phone_number;
   string session_data;
@@ -49,6 +51,8 @@ Client::Client(Options options) : impl_(std::make_unique<Impl>()) {
   impl_->actor_options.application_version = std::move(options.application_version);
   impl_->actor_options.system_language_code = std::move(options.system_language_code);
   impl_->actor_options.language_code = std::move(options.language_code);
+  impl_->actor_options.sync_on_updates_too_long = options.sync_on_updates_too_long;
+  impl_->actor_options.use_network = options.use_network;
   impl_->session_data = std::move(options.session_data);
 }
 
@@ -86,6 +90,11 @@ void Client::on_auth_state(std::function<void(int state, const string &info)> ha
   impl_->auth_state_handler = std::move(handler);
 }
 
+void Client::on_tick(double interval_seconds, std::function<void()> handler) {
+  impl_->tick_interval = interval_seconds;
+  impl_->tick_handler = std::move(handler);
+}
+
 void Client::run() {
   constexpr td::int32 EXTRA_THREADS = 3;
   impl_->scheduler = td::make_unique<td::ConcurrentScheduler>(EXTRA_THREADS);
@@ -106,6 +115,9 @@ void Client::run() {
   }
   if (impl_->auth_state_handler) {
     raw->set_auth_state_callback(impl_->auth_state_handler);
+  }
+  if (impl_->tick_handler) {
+    raw->set_tick_handler(impl_->tick_interval, impl_->tick_handler);
   }
 
   impl_->scheduler->start();

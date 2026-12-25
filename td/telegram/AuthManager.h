@@ -47,7 +47,8 @@ class AuthManager final : public NetActor {
   }
 
   // Auth state callback
-  enum class AuthState { WaitPhoneNumber, WaitCode, Ok, Error, WaitPassword };
+  // LoggedOut: the authorization was valid and is lost; info is the reason
+  enum class AuthState { WaitPhoneNumber, WaitCode, Ok, Error, WaitPassword, LoggedOut };
   using AuthStateCallback = std::function<void(AuthState, const string &)>;
   void set_auth_state_callback(AuthStateCallback callback) {
     auth_state_callback_ = std::move(callback);
