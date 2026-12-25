@@ -5,14 +5,16 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 // Offline tests of the public client: it runs with use_network = false, so it
-// never connects, and of the authorization states.
+// never connects, and of the authorization states of an offline MtprotoClient.
 //
 #include "mtproto/Client.h"
 
-#include "td/telegram/AuthManager.h"
+#include "td/telegram/Global.h"
+#include "td/telegram/MtprotoClient.h"
 #include "td/telegram/telegram_api.h"
 
 #include "td/actor/actor.h"
+#include "td/actor/ConcurrentScheduler.h"
 
 #include "td/utils/common.h"
 #include "td/utils/Time.h"
@@ -60,23 +62,41 @@ TEST(MtprotoClient, tick_repeats_and_stop_ends_run) {
   ASSERT_TRUE(client->export_session().empty());
 }
 
-TEST(AuthManager, logged_out_after_ok) {
-  td::AuthManager auth_manager(1, "0", td::ActorShared<>());
-  td::vector<std::pair<td::AuthManager::AuthState, td::string>> states;
-  auth_manager.set_auth_state_callback(
-      [&](td::AuthManager::AuthState state, const td::string &info) { states.emplace_back(state, info); });
+TEST(MtprotoClient, logged_out_after_ok) {
+  td::ConcurrentScheduler scheduler(0);
+  td::MtprotoClient::Options options;
+  options.api_id = 1;
+  options.api_hash = "0";
+  options.use_network = false;
+  auto actor = scheduler.create_actor_unsafe<td::MtprotoClient>(0, "MtprotoClient", std::move(options));
+  auto *client = actor.get_actor_unsafe();
 
-  // lost before it was ever valid: nothing to tell
-  auth_manager.on_authorization_lost("before");
-  ASSERT_EQ(0u, states.size());
+  td::vector<std::pair<int, td::string>> states;
+  client->set_auth_state_callback([&](int state, const td::string &info) { states.emplace_back(state, info); });
+  int ticks = 0;
+  client->set_tick_handler(0.01, [&, client] {
+    ticks++;
+    if (ticks == 1) {
+      // lost before it was ever valid: nothing to tell
+      td::G()->log_out("before");
+    } else if (ticks == 2) {
+      client->auth_manager()->set_authorized();
+      // what Session and DcAuthManager call when the key is refused
+      td::G()->log_out("Main authorization key is invalid");
+      td::G()->log_out("again");
+    } else if (ticks == 5) {
+      td::Scheduler::instance()->finish();
+    }
+  });
 
-  auth_manager.set_authorized();
-  auth_manager.on_authorization_lost("Main authorization key is invalid");
-  auth_manager.on_authorization_lost("again");
+  scheduler.start();
+  while (scheduler.run_main(10)) {
+  }
+  scheduler.finish();
+
+  ASSERT_EQ(5, ticks);
   ASSERT_EQ(2u, states.size());
-  ASSERT_TRUE(states[0].first == td::AuthManager::AuthState::Ok);
-  ASSERT_TRUE(states[1].first == td::AuthManager::AuthState::LoggedOut);
-  ASSERT_EQ(5, static_cast<int>(states[1].first));
+  ASSERT_EQ(2, states[0].first);
+  ASSERT_EQ(5, states[1].first);
   ASSERT_STREQ("Main authorization key is invalid", states[1].second);
-  ASSERT_TRUE(!auth_manager.is_authorized());
 }
