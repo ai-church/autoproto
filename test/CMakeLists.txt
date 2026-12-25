@@ -4,6 +4,7 @@ endif()
 
 set(TD_TEST_SOURCE
   ${CMAKE_CURRENT_SOURCE_DIR}/http.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/mtproto.cpp
 
   ${CMAKE_CURRENT_SOURCE_DIR}/data.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/data.h
@@ -44,11 +45,11 @@ if (NOT CMAKE_CROSSCOMPILING OR EMSCRIPTEN)
   target_link_libraries(test-tdutils PRIVATE tdutils)
   target_link_libraries(run_all_tests PRIVATE tdcore tdutils)
 
-  if (CLANG)
-#    add_executable(fuzz_url fuzz_url.cpp)
-#    target_link_libraries(fuzz_url PRIVATE tdcore)
-#    target_compile_options(fuzz_url PRIVATE "-fsanitize-coverage=trace-pc-guard")
-  endif()
+  # Tests that open network connections (to Telegram's data centers among
+  # others). Built only on request, never by default and never run in CI.
+  add_executable(test-mtproto-online EXCLUDE_FROM_ALL ${TESTS_MAIN} mtproto_online.cpp)
+  target_include_directories(test-mtproto-online PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+  target_link_libraries(test-mtproto-online PRIVATE tdcore tdutils)
 
   add_test(run_all_tests run_all_tests)
 endif()
