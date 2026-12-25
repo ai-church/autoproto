@@ -5,6 +5,7 @@ endif()
 set(TD_TEST_SOURCE
   ${CMAKE_CURRENT_SOURCE_DIR}/http.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/mtproto.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/mtproto_client.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/net_query_verifier.cpp
 
   ${CMAKE_CURRENT_SOURCE_DIR}/data.cpp
@@ -44,7 +45,7 @@ if (NOT CMAKE_CROSSCOMPILING OR EMSCRIPTEN)
   target_include_directories(run_all_tests PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
   target_include_directories(test-tdutils PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
   target_link_libraries(test-tdutils PRIVATE tdutils)
-  target_link_libraries(run_all_tests PRIVATE tdcore tdutils)
+  target_link_libraries(run_all_tests PRIVATE mtproto tdcore tdutils)
 
   # Tests that open network connections (to Telegram's data centers among
   # others). Built only on request, never by default and never run in CI.

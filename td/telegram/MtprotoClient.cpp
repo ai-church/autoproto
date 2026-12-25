@@ -58,11 +58,32 @@ void MtprotoClient::start_up() {
   }
 
   init();
+
+  if (tick_handler_) {
+    set_timeout_in(tick_interval_);
+  }
+}
+
+void MtprotoClient::set_tick_handler(double interval_seconds, std::function<void()> handler) {
+  tick_interval_ = interval_seconds;
+  tick_handler_ = std::move(handler);
+}
+
+void MtprotoClient::timeout_expired() {
+  if (!tick_handler_) {
+    return;
+  }
+  tick_handler_();
+  set_timeout_in(tick_interval_);
 }
 
 void MtprotoClient::init() {
   // Create StateManager
   G()->set_state_manager(create_actor<StateManager>("StateManager", create_reference()));
+  if (!options_.use_network) {
+    // before ConnectionCreator registers with StateManager, so that it never sees a network
+    send_closure(G()->state_manager(), &StateManager::on_network, NetType::None);
+  }
 
   // Create ConnectionCreator
   G()->set_connection_creator(create_actor<ConnectionCreator>("ConnectionCreator", create_reference()));
@@ -124,8 +145,10 @@ void MtprotoClient::init() {
   LOG(INFO) << "MtprotoClient initialized — MTProto stack wired";
 
   // Signal that network is available so Session and ConnectionCreator start working
-  send_closure(G()->state_manager(), &StateManager::on_network, NetType::WiFi);
-  send_closure(G()->state_manager(), &StateManager::on_online, true);
+  if (options_.use_network) {
+    send_closure(G()->state_manager(), &StateManager::on_network, NetType::WiFi);
+    send_closure(G()->state_manager(), &StateManager::on_online, true);
+  }
 }
 
 void MtprotoClient::on_result(NetQueryPtr query) {
@@ -134,7 +157,7 @@ void MtprotoClient::on_result(NetQueryPtr query) {
 
 void MtprotoClient::on_update(tl_object_ptr<telegram_api::Updates> updates, uint64 auth_key_id) {
   LOG(INFO) << "MtprotoClient::on_update type_id=" << (updates ? updates->get_id() : 0);
-  if (updates && updates->get_id() == telegram_api::updatesTooLong::ID) {
+  if (updates && updates->get_id() == telegram_api::updatesTooLong::ID && options_.sync_on_updates_too_long) {
     LOG(INFO) << "Received updatesTooLong — starting one-shot sync";
     handle_updates_too_long();
     return;

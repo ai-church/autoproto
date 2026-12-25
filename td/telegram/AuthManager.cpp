@@ -36,7 +36,13 @@ bool AuthManager::was_authorized() const {
 
 void AuthManager::on_authorization_lost(string source) {
   LOG(WARNING) << "Authorization lost: " << source;
+  bool was_ok = state_ == State::Ok;
   state_ = State::LoggingOut;
+  // autoproto cannot sign in again by itself, and later queries would wait for a key for ever,
+  // so the application is told once
+  if (was_ok) {
+    notify_state(AuthState::LoggedOut, source);
+  }
 }
 
 void AuthManager::check_bot_token(uint64 query_id, string bot_token) {

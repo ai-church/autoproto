@@ -62,6 +62,8 @@ class MtprotoClient final : public Actor {
     string bot_token;     // if non-empty, authenticate as bot on start
     string phone_number;  // if non-empty, start phone auth on start
     string session_data;  // if non-empty, raw binary session data to restore
+    bool sync_on_updates_too_long = true;  // on updatesTooLong, run updates.getState and updates.getDifference
+    bool use_network = true;               // false: never connect (for offline tests)
   };
 
   explicit MtprotoClient(Options options);
@@ -121,6 +123,9 @@ class MtprotoClient final : public Actor {
   using UpdateHandler = std::function<void(tl_object_ptr<telegram_api::Updates>)>;
   void set_update_handler(UpdateHandler handler);
 
+  // Called every interval_seconds on this actor, where send() may be called; set before start
+  void set_tick_handler(double interval_seconds, std::function<void()> handler);
+
   // Export current session state as raw binary
   string export_session() const;
 
@@ -132,6 +137,8 @@ class MtprotoClient final : public Actor {
 
   Options options_;
   UpdateHandler update_handler_;
+  double tick_interval_ = 0.0;
+  std::function<void()> tick_handler_;
   AuthStateCallback pending_auth_state_callback_;
   std::shared_ptr<ActorContext> old_context_;
   TdDb *td_db_raw_ = nullptr;
@@ -151,6 +158,7 @@ class MtprotoClient final : public Actor {
   void start_up() final;
   void tear_down() final;
   void hangup_shared() final;
+  void timeout_expired() final;
 
   void init();
 
