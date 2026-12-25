@@ -14,13 +14,20 @@
 #include "td/utils/FlatHashMap.h"
 #include "td/utils/Promise.h"
 
+#include <functional>
 #include <utility>
 
 namespace td {
 
+// autoproto has no application that could answer app verification or reCAPTCHA with a token,
+// so both are answered at once with 400 VERIFICATION_REQUIRED and 400 RECAPTCHA_REQUIRED
 class NetQueryVerifier final : public Actor {
  public:
-  explicit NetQueryVerifier(ActorShared<> parent) : parent_(std::move(parent)) {
+  using AnswerCallback = std::function<void(NetQueryPtr)>;
+
+  // answer_callback receives every answered query; by default they go back to the NetQueryDispatcher
+  explicit NetQueryVerifier(ActorShared<> parent, AnswerCallback answer_callback = AnswerCallback())
+      : parent_(std::move(parent)), answer_callback_(std::move(answer_callback)) {
   }
 
   void verify(NetQueryPtr query, string nonce);
@@ -29,10 +36,17 @@ class NetQueryVerifier final : public Actor {
 
   void set_verification_token(int64 query_id, string &&token, Promise<Unit> &&promise);
 
+  size_t get_waiting_query_count() const {
+    return queries_.size();
+  }
+
  private:
+  void answer(NetQueryPtr query);
+
   void tear_down() final;
 
   ActorShared<> parent_;
+  AnswerCallback answer_callback_;
 
   struct Query {
     enum class Type : int32 { Verification, Recaptcha };
@@ -41,7 +55,6 @@ class NetQueryVerifier final : public Actor {
   };
 
   FlatHashMap<int64, std::pair<NetQueryPtr, Query>> queries_;
-  int64 next_query_id_ = 1;
 };
 
 }  // namespace td
