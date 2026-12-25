@@ -365,16 +365,17 @@ the schema, so the two must come from the same upstream commit.
 ### 1. Merge upstream TDLib
 
 ```bash
-git remote add upstream https://github.com/tdlib/td.git   # once
-git fetch upstream master
-git merge upstream/master
+git switch -c merge-upstream origin/master
+scripts/merge-upstream.sh --dry-run   # report only, changes nothing
+scripts/merge-upstream.sh             # merge without committing
 ```
 
 Use a true merge (not a squash and not a copy of files), so that the next
-merge starts from a fresh merge base. The merge brings the new schema files in
-`td/generate/scheme/` and the matching `MTPROTO_LAYER` in
-`td/telegram/Version.h`. Files that autoproto removed stay removed; new
-upstream files outside the kept directories are not taken.
+merge starts from a fresh merge base, and merge the pull request with a merge
+commit. The merge brings the new schema files in `td/generate/scheme/` and the
+matching `MTPROTO_LAYER` in `td/telegram/Version.h`. See
+[Keeping up with upstream](#keeping-up-with-upstream) for what the script
+settles and what it leaves to you.
 
 ### 2. Rebuild
 
@@ -401,6 +402,69 @@ mismatch — update your `make_object<>()` calls accordingly.
 | `td/generate/scheme/e2e_api.tl`      | End-to-end encryption types    |
 
 Generated C++ code goes to `td/generate/auto/td/telegram/`.
+
+## Keeping up with upstream
+
+Upstream raises the API layer every few weeks, so autoproto is merged with
+upstream TDLib regularly.
+
+**Weekly check.** The `Upstream check` workflow
+([.github/workflows/upstream-check.yml](.github/workflows/upstream-check.yml))
+runs every Monday and can be started by hand (Actions → Upstream check → Run
+workflow). It runs `scripts/check-upstream.sh --issue`, which compares
+`MTPROTO_LAYER` and the number of unmerged upstream commits. When the layer
+differs, it opens one issue labelled `upstream-sync`, or updates the open one.
+It only reports; it never merges or pushes, and it has only the rights to read
+the code and write issues. Close the issue when the merge lands. To try the
+script without touching GitHub, give it a made-up older layer:
+`scripts/check-upstream.sh --layer 230 --print-issue`.
+
+**If the weekly check stops.** In a public repository, GitHub disables
+scheduled workflows after 60 days without repository activity, and its
+documentation names no warning. You notice it in two places:
+
+- the Actions tab shows the Upstream check as disabled;
+- the open `upstream-sync` issue says "Last checked: <date>", and that date
+  stops moving.
+
+To turn it back on, use Actions → Upstream check → Enable workflow, or
+`gh workflow enable upstream-check.yml -R ai-church/autoproto`, then run it
+once by hand. Do not make commits only to keep it alive.
+
+**Doing an update.** On a new branch from `master`:
+
+1. `scripts/merge-upstream.sh --dry-run` reports what a merge would bring: the
+   two layers, the commit distance, what it settles by itself, and what needs
+   a person. It works in a temporary worktree and changes nothing.
+2. `scripts/merge-upstream.sh` starts the merge in the checkout and leaves it
+   uncommitted. It settles on its own:
+   - conflicts on paths in the removed-paths list (deleted here, changed
+     upstream): they stay deleted;
+   - new upstream files under those paths: they are dropped.
+   It lists, and leaves to you: content conflicts, files deleted on one side
+   and changed on the other that are not on the list, new upstream files in
+   directories autoproto keeps (keep them, or delete them and add them to the
+   list), and files that merged cleanly but now include a header that is not
+   in the tree, which is the sign, found without a build, that they use code
+   autoproto removed.
+
+   Both scripts fetch upstream by URL (`https://github.com/tdlib/td`, master)
+   into `refs/remotes/upstream/master`. They add no remote and never push.
+3. Resolve what it lists, build, run the tests, commit the merge, and open a
+   pull request. Merge it with a merge commit, never a squash.
+
+**The removed-paths list.**
+[scripts/upstream-removed-paths.txt](scripts/upstream-removed-paths.txt) names
+every upstream path that autoproto removed on purpose: one path per line, a
+trailing `/` for a whole directory. Keep it in step with the tree, in the same
+commit as the change:
+
+- removing another upstream file: delete it and add its path;
+- taking a listed file back: restore it from upstream and remove its line.
+
+A path that is gone from the tree but not on the list shows up in the report
+as "deleted here, changed upstream", so a forgotten entry is noticed at the
+next merge rather than lost.
 
 <a name="scope"></a>
 
