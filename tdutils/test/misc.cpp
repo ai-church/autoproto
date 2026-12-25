@@ -4,6 +4,7 @@
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
+#include "td/utils/Action.h"
 #include "td/utils/algorithm.h"
 #include "td/utils/as.h"
 #include "td/utils/base64.h"
@@ -21,6 +22,7 @@
 #include "td/utils/invoke.h"
 #include "td/utils/logging.h"
 #include "td/utils/misc.h"
+#include "td/utils/port/config.h"
 #include "td/utils/port/EventFd.h"
 #include "td/utils/port/FileFd.h"
 #include "td/utils/port/IPAddress.h"
@@ -474,8 +476,8 @@ TEST(Misc, add_to_top) {
 }
 
 static void test_unique(td::vector<int> v, const td::vector<int> &expected) {
-  auto v_str = td::transform(v, &td::to_string<int>);
-  auto expected_str = td::transform(expected, &td::to_string<int>);
+  auto v_str = td::transform(v, [](int num) { return td::to_string(num); });
+  auto expected_str = td::transform(expected, [](int num) { return td::to_string(num); });
 
   td::unique(v);
   ASSERT_EQ(expected, v);
@@ -561,7 +563,7 @@ TEST(Misc, to_integer) {
   ASSERT_TRUE(td::to_integer_safe<td::uint64>("-12345678910111213").is_error());
 }
 
-static void test_to_double_one(td::CSlice str, td::Slice expected, int precision = 6) {
+static void test_to_double_one(td::Slice str, td::Slice expected, int precision = 6) {
   auto result = PSTRING() << td::StringBuilder::FixedDouble(to_double(str), precision);
   if (expected != result) {
     LOG(ERROR) << "To double conversion failed: have " << str << ", expected " << expected << ", parsed "
@@ -713,7 +715,7 @@ TEST(Misc, to_wstring) {
 }
 #endif
 
-static void test_check_utf8(td::CSlice str, bool result) {
+static void test_check_utf8(td::Slice str, bool result) {
   ASSERT_EQ(result, td::check_utf8(str));
 }
 
@@ -881,6 +883,15 @@ static void test_is_reserved(const td::string &ip, bool is_reserved) {
   td::IPAddress ip_address;
   ip_address.init_ipv4_port(ip, 80).ensure();
   ASSERT_EQ(is_reserved, ip_address.is_reserved());
+
+  ip_address.init_ipv6_as_ipv4_port(ip, 80).ensure();
+  ASSERT_EQ(is_reserved, ip_address.is_reserved());
+}
+
+static void test_is_reserved_v6(const td::string &ip, bool is_reserved) {
+  td::IPAddress ip_address;
+  ip_address.init_ipv6_port(ip, 80).ensure();
+  ASSERT_EQ(is_reserved, ip_address.is_reserved());
 }
 
 TEST(Misc, IPAddress_is_reserved) {
@@ -910,6 +921,10 @@ TEST(Misc, IPAddress_is_reserved) {
   test_is_reserved("172.32.0.0", false);
   test_is_reserved("191.255.255.255", false);
   test_is_reserved("192.0.0.0", true);
+  test_is_reserved("192.0.0.8", true);
+  test_is_reserved("192.0.0.9", false);
+  test_is_reserved("192.0.0.10", false);
+  test_is_reserved("192.0.0.11", true);
   test_is_reserved("192.0.0.255", true);
   test_is_reserved("192.0.1.0", false);
   test_is_reserved("192.0.1.255", false);
@@ -942,6 +957,100 @@ TEST(Misc, IPAddress_is_reserved) {
   test_is_reserved("240.0.0.0", true);
   test_is_reserved("255.255.255.254", true);
   test_is_reserved("255.255.255.255", true);
+
+  test_is_reserved_v6("::", true);
+  test_is_reserved_v6("::1", true);
+  test_is_reserved_v6("::2", true);
+  test_is_reserved_v6("::808:808", true);
+  test_is_reserved_v6("::ffff:808:808", false);
+  test_is_reserved_v6("::ffff:a00:1", true);
+
+  test_is_reserved_v6("0064:ff9a:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("0064:ff9b::", true);
+  test_is_reserved_v6("0064:ff9b:0000:0000:0000:0000:ffff:ffff", true);
+  test_is_reserved_v6("64:ff9b::808:808", false);
+  test_is_reserved_v6("64:ff9b::a00:1", true);
+  test_is_reserved_v6("64:ff9b::c000:9", false);
+  test_is_reserved_v6("0064:ff9b:0000:0000:0000:0001::", true);
+
+  test_is_reserved_v6("0064:ff9b:0000:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("0064:ff9b:0001::", true);
+  test_is_reserved_v6("0064:ff9b:0001:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("0064:ff9b:0002::", true);
+
+  test_is_reserved_v6("ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("100::", true);
+  test_is_reserved_v6("100::1", true);
+  test_is_reserved_v6("100::ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("100::1:0:0:0:0", true);
+  test_is_reserved_v6("100::1:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("100::2:0:0:0:0", true);
+
+  test_is_reserved_v6("2000:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2001::", true);
+  test_is_reserved_v6("2001:1::", true);
+  test_is_reserved_v6("2001:1::1", false);
+  test_is_reserved_v6("2001:1::2", false);
+  test_is_reserved_v6("2001:1::3", false);
+  test_is_reserved_v6("2001:1::4", true);
+  test_is_reserved_v6("2001:2::", true);
+  test_is_reserved_v6("2001:3::", false);
+  test_is_reserved_v6("2001:3:ffff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2001:4::", true);
+  test_is_reserved_v6("2001:4:112::", false);
+  test_is_reserved_v6("2001:4:112:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2001:4:113::", true);
+  test_is_reserved_v6("2001:1f:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("2001:20::", false);
+  test_is_reserved_v6("2001:3f:ffff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2001:40::", true);
+  test_is_reserved_v6("2001:01ff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("2001:0200::", false);
+
+  test_is_reserved_v6("2000:0db7:ffff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2001:0db8::", true);
+  test_is_reserved_v6("2001:0db8:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("2001:0db9::", false);
+
+  test_is_reserved_v6("2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2002::", true);
+  test_is_reserved_v6("2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("2003::", false);
+
+  test_is_reserved_v6("2620:004f:7fff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2620:004f:8000::", false);
+  test_is_reserved_v6("2620:004f:8000:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("2620:004f:8001::", false);
+
+  test_is_reserved_v6("3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("3fff::", true);
+  test_is_reserved_v6("3fff:0fff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("3fff:1000::", false);
+  test_is_reserved_v6("3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", false);
+  test_is_reserved_v6("4000::", true);
+  test_is_reserved_v6("1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+
+  test_is_reserved_v6("5eff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("5f00::", true);
+  test_is_reserved_v6("5f00:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("5f01::", true);
+
+  test_is_reserved_v6("fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("fc00::", true);
+  test_is_reserved_v6("fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("fe00::", true);
+
+  test_is_reserved_v6("fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("fe80::", true);
+  test_is_reserved_v6("febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("fec0::", true);
+
+  test_is_reserved_v6("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+  test_is_reserved_v6("ff00::", true);
+  test_is_reserved_v6("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true);
+
+  test_is_reserved_v6("2001:67c:4e8:f004::9", false);
+  test_is_reserved_v6("2606:4700:4700::1111", false);
 }
 
 TEST(Misc, ipv6_clear) {
@@ -1483,4 +1592,35 @@ TEST(UniqueValuePtr, Basic) {
   auto d = c;
   ASSERT_TRUE(c == d);
   ASSERT_TRUE(6 == **d);
+}
+
+TEST(Misc, Action) {
+  td::Action<void()> empty_action;
+  ASSERT_TRUE(!empty_action);
+
+  int result = 0;
+  td::Action<int(td::unique_ptr<int>)> action = [value = td::make_unique<int>(5), &result](td::unique_ptr<int> x) {
+    result = *value + *x;
+    return result;
+  };
+  ASSERT_TRUE(static_cast<bool>(action));
+  auto moved_action = std::move(action);
+  ASSERT_TRUE(!action);
+  ASSERT_TRUE(static_cast<bool>(moved_action));
+  ASSERT_EQ(7, moved_action(td::make_unique<int>(2)));
+  ASSERT_EQ(7, result);
+  ASSERT_TRUE(!moved_action);
+
+  td::vector<td::SimpleAction> actions;
+  actions.emplace_back([&result] { result *= 2; });
+  actions.emplace_back([&result, &actions] {
+    result += 1;
+    actions.emplace_back([&result] { result = 0; });
+  });
+  td::run_actions(actions);
+  ASSERT_EQ(15, result);
+  ASSERT_EQ(1u, actions.size());
+  td::run_actions(actions);
+  ASSERT_EQ(0, result);
+  ASSERT_TRUE(actions.empty());
 }

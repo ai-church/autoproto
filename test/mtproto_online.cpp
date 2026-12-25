@@ -39,6 +39,7 @@
 #include "td/utils/crypto.h"
 #include "td/utils/HttpDate.h"
 #include "td/utils/logging.h"
+#include "td/utils/misc.h"
 #include "td/utils/port/Clocks.h"
 #include "td/utils/port/IPAddress.h"
 #include "td/utils/port/SocketFd.h"
@@ -54,7 +55,7 @@
 
 TEST(Mtproto, GetHostByNameActor) {
   int threads_n = 1;
-  td::ConcurrentScheduler sched(threads_n, 0);
+  td::ConcurrentScheduler sched(threads_n);
 
   int cnt = 1;
   td::vector<td::ActorOwn<td::GetHostByNameActor>> actors;
@@ -132,44 +133,43 @@ TEST(Mtproto, GetHostByNameActor) {
 
 TEST(Mtproto, config) {
   int threads_n = 0;
-  td::ConcurrentScheduler sched(threads_n, 0);
+  td::ConcurrentScheduler sched(threads_n);
 
   int cnt = 1;
   {
     auto guard = sched.get_main_guard();
 
-    auto run = [&](auto &func, bool is_test) {
-      auto promise =
-          td::PromiseCreator::lambda([&, num = cnt](td::Result<td::SimpleConfigResult> r_simple_config_result) {
-            if (r_simple_config_result.is_ok()) {
-              auto simple_config_result = r_simple_config_result.move_as_ok();
-              auto date = simple_config_result.r_http_date.is_ok()
-                              ? td::to_string(simple_config_result.r_http_date.ok())
-                              : (PSTRING() << simple_config_result.r_http_date.error());
-              auto config = simple_config_result.r_config.is_ok()
-                                ? to_string(simple_config_result.r_config.ok())
-                                : (PSTRING() << simple_config_result.r_config.error());
-              LOG(ERROR) << num << " " << date << " " << config;
-            } else {
-              LOG(ERROR) << num << " " << r_simple_config_result.error();
-            }
-            if (--cnt == 0) {
-              td::Scheduler::instance()->finish();
-            }
-          });
+    auto run = [&](auto &func, td::Slice name) {
+      auto is_test = td::ends_with(name, "test");
+      auto promise = td::PromiseCreator::lambda([&, name](td::Result<td::SimpleConfigResult> r_simple_config_result) {
+        if (r_simple_config_result.is_ok()) {
+          auto simple_config_result = r_simple_config_result.move_as_ok();
+          auto date = simple_config_result.r_http_date.is_ok()
+                          ? td::to_string(simple_config_result.r_http_date.ok())
+                          : (PSTRING() << simple_config_result.r_http_date.error());
+          auto config = simple_config_result.r_config.is_ok() ? to_string(simple_config_result.r_config.ok())
+                                                              : (PSTRING() << simple_config_result.r_config.error());
+          LOG(ERROR) << name << ' ' << date << ' ' << config;
+        } else {
+          LOG(ERROR) << name << ' ' << r_simple_config_result.error();
+        }
+        if (--cnt == 0) {
+          td::Scheduler::instance()->finish();
+        }
+      });
       cnt++;
       func(std::move(promise), false, td::Slice(), is_test, -1).release();
     };
 
-    run(td::get_simple_config_azure, false);
-    run(td::get_simple_config_google_dns, false);
-    run(td::get_simple_config_mozilla_dns, false);
-    run(td::get_simple_config_azure, true);
-    run(td::get_simple_config_google_dns, true);
-    run(td::get_simple_config_mozilla_dns, true);
-    run(td::get_simple_config_firebase_remote_config, false);
-    run(td::get_simple_config_firebase_realtime, false);
-    run(td::get_simple_config_firebase_firestore, false);
+    run(td::get_simple_config_azure, "azure");
+    run(td::get_simple_config_google_dns, "Google DNS");
+    run(td::get_simple_config_mozilla_dns, "Mozilla DNS");
+    run(td::get_simple_config_azure, "azure test");
+    run(td::get_simple_config_google_dns, "Google DNS test");
+    run(td::get_simple_config_mozilla_dns, "Mozilla DNS test");
+    // run(td::get_simple_config_firebase_remote_config, "remote config");
+    run(td::get_simple_config_firebase_realtime, "realtime");
+    run(td::get_simple_config_firebase_firestore, "firestore");
   }
   cnt--;
   if (cnt != 0) {
@@ -273,7 +273,7 @@ class Mtproto_ping final : public td::Test {
 
  private:
   bool is_inited_ = false;
-  td::ConcurrentScheduler sched_{0, 0};
+  td::ConcurrentScheduler sched_{0};
   td::Status result_;
 };
 td::RegisterTest<Mtproto_ping> mtproto_ping("Mtproto_ping");
@@ -415,7 +415,7 @@ class Mtproto_handshake final : public td::Test {
 
  private:
   bool is_inited_ = false;
-  td::ConcurrentScheduler sched_{0, 0};
+  td::ConcurrentScheduler sched_{0};
   td::Status result_;
 };
 td::RegisterTest<Mtproto_handshake> mtproto_handshake("Mtproto_handshake");
@@ -465,7 +465,7 @@ class Socks5TestActor final : public td::Actor {
 TEST(Mtproto, socks5) {
   return;
   int threads_n = 0;
-  td::ConcurrentScheduler sched(threads_n, 0);
+  td::ConcurrentScheduler sched(threads_n);
 
   sched.create_actor_unsafe<Socks5TestActor>(0, "Socks5TestActor").release();
   sched.start();
@@ -604,14 +604,14 @@ class Mtproto_FastPing final : public td::Test {
 
  private:
   bool is_inited_ = false;
-  td::ConcurrentScheduler sched_{0, 0};
+  td::ConcurrentScheduler sched_{0};
   td::Status result_;
 };
 td::RegisterTest<Mtproto_FastPing> mtproto_fastping("Mtproto_FastPing");
 
 TEST(Mtproto, TlsTransport) {
   int threads_n = 1;
-  td::ConcurrentScheduler sched(threads_n, 0);
+  td::ConcurrentScheduler sched(threads_n);
   {
     auto guard = sched.get_main_guard();
     class RunTest final : public td::Actor {

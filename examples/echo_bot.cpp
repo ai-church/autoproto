@@ -49,7 +49,7 @@ static void send_echo(::mtproto::Client *client, int64 user_id, int64 access_has
 
   auto send_msg = api::make_object<api::messages_sendMessage>(
       0, false, false, false, false, false, false, false, false, std::move(peer), nullptr, text, random_id, nullptr,
-      std::vector<api::object_ptr<api::MessageEntity>>{}, 0, 0, nullptr, nullptr, 0, 0, nullptr);
+      std::vector<api::object_ptr<api::MessageEntity>>{}, 0, 0, nullptr, nullptr, 0, 0, nullptr, nullptr);
 
   client->send(std::move(send_msg), [user_id](td::Result<api::object_ptr<api::Updates>> result) {
     if (result.is_error()) {

@@ -49,7 +49,7 @@ class CreateActorBench final : public td::Benchmark {
   td::unique_ptr<td::ConcurrentScheduler> scheduler_;
 
   void start_up() final {
-    scheduler_ = td::make_unique<td::ConcurrentScheduler>(0, 0);
+    scheduler_ = td::make_unique<td::ConcurrentScheduler>(0);
     scheduler_->start();
   }
 
@@ -87,7 +87,7 @@ class RingBench final : public td::Benchmark {
  public:
   td::string get_description() const final {
     static const char *types[] = {"later", "immediate", "raw", "tail", "lambda"};
-    static_assert(0 <= type && type < 5, "");
+    static_assert(0 <= type && type < 5);
     return PSTRING() << "Ring (send_" << types[type] << ") (threads_n = " << thread_n_ << ")";
   }
 
@@ -141,7 +141,7 @@ class RingBench final : public td::Benchmark {
   }
 
   void start_up() final {
-    scheduler_ = td::make_unique<td::ConcurrentScheduler>(thread_n_, 0);
+    scheduler_ = td::make_unique<td::ConcurrentScheduler>(thread_n_);
 
     actor_array_ = td::vector<td::ActorId<PassActor>>(actor_n_);
     for (int i = 0; i < actor_n_; i++) {
@@ -174,7 +174,7 @@ class QueryBench final : public td::Benchmark {
  public:
   td::string get_description() const final {
     static const char *types[] = {"callback", "immediate future", "delayed future", "dummy", "lambda", "lambda_future"};
-    static_assert(0 <= type && type < 6, "");
+    static_assert(0 <= type && type < 6);
     return PSTRING() << "QueryBench: " << types[type];
   }
 
@@ -296,7 +296,7 @@ class QueryBench final : public td::Benchmark {
   };
 
   void start_up() final {
-    scheduler_ = td::make_unique<td::ConcurrentScheduler>(0, 0);
+    scheduler_ = td::make_unique<td::ConcurrentScheduler>(0);
 
     server_ = scheduler_->create_actor_unsafe<ServerActor>(0, "Server");
     scheduler_->start();

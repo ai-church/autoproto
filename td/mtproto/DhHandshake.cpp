@@ -20,19 +20,23 @@ namespace mtproto {
 
 Status DhHandshake::check_config(Slice prime_str, const BigNum &prime, int32 g_int, BigNumContext &ctx,
                                  DhCallback *callback) {
+  if (prime_str.size() != 256) {
+    return Status::Error("p has wrong length");
+  }
+
   // check that 2^2047 <= p < 2^2048
   if (prime.get_num_bits() != 2048) {
     return Status::Error("p is not 2048-bit number");
   }
 
   // g generates a cyclic subgroup of prime order (p - 1) / 2, i.e. is a quadratic residue mod p.
-  // Since g is always equal to 2, 3, 4, 5, 6 or 7, this is easily done using quadratic reciprocity law,
+  // Since g is always equal to 2, 3, 4, 5, 6, or 7, this is easily done using quadratic reciprocity law,
   // yielding a simple condition on
   // * p mod 4g - namely, p mod 8 = 7 for g = 2; p mod 3 = 2 for g = 3;
   // * no extra condition for g = 4;
   // * p mod 5 = 1 or 4 for g = 5;
   // * p mod 24 = 19 or 23 for g = 6;
-  // * p mod 7 = 3, 5 or 6 for g = 7.
+  // * p mod 7 = 3, 5, or 6 for g = 7.
 
   bool mod_ok;
   uint32 mod_r;
@@ -150,19 +154,25 @@ Status DhHandshake::check_config(int32 g_int, Slice prime_str, DhCallback *callb
 
 void DhHandshake::set_g_a_hash(Slice g_a_hash) {
   has_g_a_hash_ = true;
-  ok_g_a_hash_ = false;
   CHECK(!has_g_a_);
   g_a_hash_ = g_a_hash.str();
 }
 
-void DhHandshake::set_g_a(Slice g_a_str) {
-  has_g_a_ = true;
+Status DhHandshake::set_g_a(Slice g_a_str) {
   if (has_g_a_hash_) {
     string g_a_hash(32, ' ');
     sha256(g_a_str, g_a_hash);
-    ok_g_a_hash_ = g_a_hash == g_a_hash_;
+    if (g_a_hash != g_a_hash_) {
+      return Status::Error("g_a_hash mismatch");
+    }
   }
-  g_a_ = BigNum::from_binary(g_a_str);
+  auto g_a = BigNum::from_binary(g_a_str);
+  if (has_config_) {
+    TRY_STATUS(dh_check(prime_, g_a, g_b_));
+  }
+  has_g_a_ = true;
+  g_a_ = std::move(g_a);
+  return Status::OK();
 }
 
 string DhHandshake::get_g_a() const {
@@ -180,17 +190,8 @@ string DhHandshake::get_g_b_hash() const {
   return g_b_hash;
 }
 
-Status DhHandshake::run_checks(bool skip_config_check, DhCallback *callback) {
+Status DhHandshake::run_checks() {
   CHECK(has_g_a_ && has_config_);
-
-  if (has_g_a_hash_ && !ok_g_a_hash_) {
-    return Status::Error("g_a_hash mismatch");
-  }
-
-  if (!skip_config_check) {
-    TRY_STATUS(check_config(prime_str_, prime_, g_int_, ctx_, callback));
-  }
-
   return dh_check(prime_, g_a_, g_b_);
 }
 

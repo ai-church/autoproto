@@ -25,7 +25,7 @@
 //   actor->func(a1, a2, ..., an)
 // }
 //
-// But there are some difficulties with elimitation on unnecessary copies.
+// But there are some difficulties with elimination on unnecessary copies.
 // We want to use move constructor when it is possible
 //
 // We may pass
@@ -37,7 +37,7 @@
 // Function may expect
 // Val. Value
 // CnstRef. const reference
-// Ref. rvalue reverence / reference
+// Ref. rvalue reference / reference
 //
 // TODO:
 //    Immediate call / Delayed call
@@ -46,7 +46,7 @@
 // Tmp->Ref          + / move->+
 // Var->Val       copy / copy->move
 // Var->CnstRef      + / copy->
-// Var->Ref          + / copy->+   // khm. It will complile, but won't work
+// Var->Ref          + / copy->+   // khm. It will compile, but won't work
 //
 // So I will use common idiom: forward references
 // If delay is needed, just std::forward data to temporary storage, and std::move them when call is executed.

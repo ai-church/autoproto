@@ -6,10 +6,9 @@
 //
 #include "td/utils/port/ServerSocketFd.h"
 
-#include "td/utils/port/config.h"
-
 #include "td/utils/common.h"
 #include "td/utils/logging.h"
+#include "td/utils/port/config.h"
 #include "td/utils/port/detail/skip_eintr.h"
 #include "td/utils/port/IPAddress.h"
 #include "td/utils/port/PollFlags.h"
@@ -62,6 +61,9 @@ class ServerSocketFdImpl final : private Iocp::Callback {
   }
 
   Result<SocketFd> accept() {
+    if (get_poll_info().get_flags_local().has_pending_error()) {
+      TRY_STATUS(get_pending_error());
+    }
     auto lock = lock_.lock();
     if (accepted_.empty()) {
       get_poll_info().clear_flags(PollFlags::Read());
@@ -122,13 +124,14 @@ class ServerSocketFdImpl final : private Iocp::Callback {
       }();
       VLOG(fd) << get_native_fd() << " finish accept";
       if (r_socket.is_error()) {
-        return on_error(r_socket.move_as_error());
+        VLOG(fd) << get_native_fd() << " failed to accept connection: " << r_socket.error();
+      } else {
+        {
+          auto lock = lock_.lock();
+          accepted_.push(r_socket.move_as_ok());
+        }
+        get_poll_info().add_flags_from_poll(PollFlags::Read());
       }
-      {
-        auto lock = lock_.lock();
-        accepted_.push(r_socket.move_as_ok());
-      }
-      get_poll_info().add_flags_from_poll(PollFlags::Read());
     }
     loop_read();
   }
@@ -169,7 +172,7 @@ class ServerSocketFdImpl final : private Iocp::Callback {
       auto lock = lock_.lock();
       pending_errors_.push(std::move(status));
     }
-    get_poll_info().add_flags_from_poll(PollFlags::Error());
+    get_poll_info().add_flags_from_poll(PollFlags::Error() | PollFlags::Close());
   }
 
   void on_iocp(Result<size_t> r_size, WSAOVERLAPPED *overlapped) final {
@@ -179,7 +182,11 @@ class ServerSocketFdImpl final : private Iocp::Callback {
       return;
     }
     if (r_size.is_error()) {
-      return on_error(get_socket_pending_error(get_native_fd(), overlapped, r_size.move_as_error()));
+      VLOG(fd) << get_native_fd() << " failed to accept connection: "
+               << get_socket_pending_error(get_native_fd(), overlapped, r_size.move_as_error());
+      CHECK(is_read_active_);
+      is_read_active_ = false;
+      return loop_read();
     }
 
     if (overlapped == nullptr) {
@@ -316,7 +323,7 @@ bool ServerSocketFd::empty() const {
 }
 
 Result<ServerSocketFd> ServerSocketFd::open(int32 port, CSlice addr) {
-  if (port <= 0 || port >= (1 << 16)) {
+  if (port < 0 || port >= (1 << 16)) {
     return Status::Error(PSLICE() << "Invalid server port " << port << " specified");
   }
 
@@ -335,7 +342,9 @@ Result<ServerSocketFd> ServerSocketFd::open(int32 port, CSlice addr) {
 #if TD_PORT_POSIX
   int flags = 1;
 #ifdef SO_REUSEPORT
-  setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, reinterpret_cast<const char *>(&flags), sizeof(flags));
+  if (port != 0) {
+    setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, reinterpret_cast<const char *>(&flags), sizeof(flags));
+  }
 #endif
 #elif TD_PORT_WINDOWS
   BOOL flags = FALSE;
@@ -344,7 +353,15 @@ Result<ServerSocketFd> ServerSocketFd::open(int32 port, CSlice addr) {
   }
   flags = TRUE;
 #endif
-  setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&flags), sizeof(flags));
+  if (port != 0) {
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&flags), sizeof(flags));
+  } else {
+    // an ephemeral port is used only by its owner; SO_REUSEPORT, or SO_REUSEADDR on Windows,
+    // would let another process bind it too and receive a share of the incoming connections
+#if TD_PORT_WINDOWS
+    setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&flags), sizeof(flags));
+#endif
+  }
   setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char *>(&flags), sizeof(flags));
   setsockopt(sock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char *>(&ling), sizeof(ling));
   setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&flags), sizeof(flags));
