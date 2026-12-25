@@ -24,6 +24,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # scripts/merge-upstream.sh deletes listed paths on conflict, so a
+      # listed path that is back in the tree would be lost at the next merge.
+      - name: Check the removed-paths list against the tree
+        run: |
+          found=$(sed -e '/^#/d' -e '/^[[:space:]]*$/d' scripts/upstream-removed-paths.txt |
+            while IFS= read -r p; do [ ! -e "$p" ] || echo "$p"; done)
+          if [ -n "$found" ]; then
+            echo "On scripts/upstream-removed-paths.txt but present in the tree:"
+            echo "$found"
+            exit 1
+          fi
+
       - name: Install build dependencies
         run: |
           sudo apt-get update -q
