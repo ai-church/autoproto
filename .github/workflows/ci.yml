@@ -30,8 +30,10 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends \
             cmake ninja-build g++ gperf libssl-dev zlib1g-dev ccache
 
+      # Restore and save are separate steps, so that the cache is saved
+      # after a failed build too (actions/cache saves only on success).
       - name: Restore compiler cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: ccache-ubuntu-24.04-${{ github.sha }}
@@ -45,8 +47,16 @@ jobs:
       - name: Build
         run: |
           cmake --build build --target \
-            mtproto smoke_test channel_crawler echo_bot userbot run_all_tests
+            mtproto smoke_test channel_crawler echo_bot userbot run_all_tests \
+            -- -k 0
           ccache --show-stats
+
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-ubuntu-24.04-${{ github.sha }}
 
       - name: Run unit tests
         working-directory: build
