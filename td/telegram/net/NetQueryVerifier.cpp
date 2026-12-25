@@ -27,12 +27,12 @@ void NetQueryVerifier::verify(NetQueryPtr query, string nonce) {
   CHECK(query->is_ready());
   CHECK(query->is_error());
 
-  int64 cloud_project_number = 0;
   auto status = [&] {
     if (!check_utf8(nonce)) {
       return Status::Error(400, "Invalid encoding");
     }
 #if TD_ANDROID
+    int64 cloud_project_number = 0;
     string cloud_project_number_str;
     std::tie(cloud_project_number_str, nonce) = split(nonce, '_');
     TRY_RESULT_ASSIGN(cloud_project_number, to_integer_safe<int64>(cloud_project_number_str));
@@ -44,18 +44,13 @@ void NetQueryVerifier::verify(NetQueryPtr query, string nonce) {
   if (status.is_error()) {
     LOG(ERROR) << "Receive " << status;
     query->set_error(Status::Error(400, "Invalid verification nonce"));
-    G()->net_query_dispatcher().dispatch(std::move(query));
-    return;
+    return answer(std::move(query));
   }
 
-  auto query_id = next_query_id_++;
-  Query verification_query;
-  verification_query.type_ = Query::Type::Verification;
-  verification_query.nonce_or_action_ = nonce;
-  queries_.emplace(query_id, std::make_pair(std::move(query), std::move(verification_query)));
-
-  LOG(WARNING) << "Application verification requested but not supported in protocol-only mode (query_id=" << query_id
-               << ")";
+  LOG(WARNING) << "Application verification is requested for " << query
+               << ", but autoproto has no application to verify it";
+  query->set_error(Status::Error(400, "VERIFICATION_REQUIRED"));
+  answer(std::move(query));
 }
 
 void NetQueryVerifier::check_recaptcha(NetQueryPtr query, string action, string recaptcha_key_id) {
@@ -65,18 +60,13 @@ void NetQueryVerifier::check_recaptcha(NetQueryPtr query, string action, string 
   if (!check_utf8(action) || !check_utf8(recaptcha_key_id)) {
     LOG(ERROR) << "Receive invalid reCAPTCHA parameters";
     query->set_error(Status::Error(400, "Invalid reCAPTCHA parameters"));
-    G()->net_query_dispatcher().dispatch(std::move(query));
-    return;
+    return answer(std::move(query));
   }
 
-  auto query_id = next_query_id_++;
-  Query verification_query;
-  verification_query.type_ = Query::Type::Recaptcha;
-  verification_query.nonce_or_action_ = action;
-  queries_.emplace(query_id, std::make_pair(std::move(query), std::move(verification_query)));
-
-  LOG(WARNING) << "Application reCAPTCHA verification requested but not supported in protocol-only mode (query_id="
-               << query_id << ")";
+  LOG(WARNING) << "reCAPTCHA is requested for " << query << " with action " << action
+               << ", but autoproto has no application to solve it";
+  query->set_error(Status::Error(400, "RECAPTCHA_REQUIRED"));
+  answer(std::move(query));
 }
 
 void NetQueryVerifier::set_verification_token(int64 query_id, string &&token, Promise<Unit> &&promise) {
@@ -114,13 +104,20 @@ void NetQueryVerifier::set_verification_token(int64 query_id, string &&token, Pr
   } else {
     UNREACHABLE();
   }
+  answer(std::move(query));
+}
+
+void NetQueryVerifier::answer(NetQueryPtr query) {
+  if (answer_callback_) {
+    return answer_callback_(std::move(query));
+  }
   G()->net_query_dispatcher().dispatch(std::move(query));
 }
 
 void NetQueryVerifier::tear_down() {
   for (auto &it : queries_) {
     it.second.first->set_error(Global::request_aborted_error());
-    G()->net_query_dispatcher().dispatch(std::move(it.second.first));
+    answer(std::move(it.second.first));
   }
   queries_.clear();
   parent_.reset();
