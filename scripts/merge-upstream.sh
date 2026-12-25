@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Merge upstream TDLib into autoproto.
 #
-# Fetches tdlib/td master, merges it into the current branch without
+# Fetches tdlib/td master by URL, merges it into the current branch without
 # committing, and settles what it can on its own:
 #   - conflicts on paths in scripts/upstream-removed-paths.txt take the
 #     deletion (autoproto removed them on purpose);
@@ -12,6 +12,7 @@
 #
 # The merge is left uncommitted for a person to build, test and commit.
 # With --dry-run it runs in a temporary worktree and only reports.
+# It never commits, pushes, or opens anything.
 #
 # Exit status: 0 nothing to merge, or the merge needs no decision;
 #              1 the merge needs decisions (listed); 2 usage or setup error.
@@ -25,14 +26,15 @@ Usage: scripts/merge-upstream.sh [--dry-run] [--no-fetch] [--upstream REF] [--ba
   --dry-run       merge in a temporary worktree, report, and remove it;
                   the current checkout is not touched
   --no-fetch      do not fetch; use REF as it is
-  --upstream REF  what to merge (default: upstream/master)
+  --upstream REF  what to merge (default: refs/tdlib/master, which the
+                  fetch updates from https://github.com/tdlib/td master)
   --base REF      with --dry-run: the commit to merge into (default: HEAD)
 EOF
 }
 
 dry_run=0
 fetch=1
-upstream_ref=upstream/master
+upstream_ref=refs/tdlib/master
 base_ref=HEAD
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,12 +57,10 @@ if [ "$base_ref" != HEAD ] && [ "$dry_run" = 0 ]; then
   echo "--base works only with --dry-run" >&2; exit 2
 fi
 
+# Fetch by URL into a ref of our own: no remote is added or used, so nothing
+# here can push, and nothing points at the wrong repository.
 if [ "$fetch" = 1 ]; then
-  if ! git remote get-url upstream >/dev/null 2>&1; then
-    git remote add upstream https://github.com/tdlib/td.git
-    git remote set-url --push upstream no_push
-  fi
-  git fetch -q upstream master
+  git fetch -q https://github.com/tdlib/td.git +refs/heads/master:refs/tdlib/master
 fi
 
 up=$(git rev-parse --verify -q "$upstream_ref^{commit}") \
@@ -101,6 +101,31 @@ filter_list() {
       if ((mode == "on") == hit) print
     }' "$list" -
 }
+
+# Reads "file:#include ..." lines (git grep) after a list of tracked paths;
+# prints "file  header" for each quoted include found nowhere in the tree:
+# not next to the file, not under an include root, not a configured (.in)
+# file, and not a header that the TL generators write into td/generate/auto.
+missing_includes() {
+  awk '
+    NR == FNR { have[$0] = 1; next }
+    {
+      i = index($0, ":"); file = substr($0, 1, i - 1); rest = substr($0, i + 1)
+      if (match(rest, /"[^"]+"/) == 0) next
+      h = substr(rest, RSTART + 1, RLENGTH - 2)
+      dir = file; sub(/[^\/]*$/, "", dir)
+      if ((dir h) in have) next
+      n = split(". tdutils tdactor tdnet tdtl tde2e tddb sqlite memprof benchmark test", roots, " ")
+      for (r = 1; r <= n; r++) {
+        p = (roots[r] == "." ? h : roots[r] "/" h)
+        if ((p in have) || ((p ".in") in have)) next
+      }
+      if (h ~ /^td\/(telegram|mtproto)\/[a-z0-9_]+_api(_json)?\.(h|hpp)$/) next
+      print file "  " h
+    }' "$1" "$2"
+}
+include_re='^[[:space:]]*#[[:space:]]*include[[:space:]]*"'
+src_globs=('*.h' '*.hpp' '*.cpp' '*.c' '*.mm')
 
 if [ "$dry_run" = 1 ]; then
   work=$(mktemp -d "${TMPDIR:-/tmp}/merge-upstream.XXXXXX")
@@ -169,6 +194,28 @@ if [ -n "$added" ]; then
     fi
   done < <(printf '%s\n' "$added" | filter_list off)
 fi
+
+# Files that merged cleanly can still use code autoproto removed. Without a
+# build, the sign of it is an include of a header that is not in the tree.
+# Only includes that the merge breaks are listed, not ones already
+# unresolved before it (headers of other platforms, unbuilt benchmarks).
+tmp_inc=$(mktemp -d "${TMPDIR:-/tmp}/merge-upstream-inc.XXXXXX")
+git ls-tree -r --name-only "$base" > "$tmp_inc/base-files"
+git grep -E "$include_re" "$base" -- "${src_globs[@]}" | sed "s/^$base://" > "$tmp_inc/base-inc" || true
+missing_includes "$tmp_inc/base-files" "$tmp_inc/base-inc" | sort -u > "$tmp_inc/base-missing"
+g ls-files | sort -u | while IFS= read -r f; do [ -e "$work/$f" ] && echo "$f"; done > "$tmp_inc/new-files"
+g grep -E "$include_re" -- "${src_globs[@]}" > "$tmp_inc/new-inc" || true
+missing_includes "$tmp_inc/new-files" "$tmp_inc/new-inc" | sort -u > "$tmp_inc/new-missing"
+# Files still in conflict are left out: they are listed already, and their
+# conflict markers hold both sides' includes. One line per file.
+g diff --name-only --diff-filter=U | sort -u > "$tmp_inc/unmerged"
+while IFS= read -r line; do
+  decide+=("includes headers not in the tree:  $line")
+done < <(comm -13 "$tmp_inc/base-missing" "$tmp_inc/new-missing" \
+  | awk 'NR == FNR { skip[$0] = 1; next }
+         !($1 in skip) { if (!($1 in h)) order[++n] = $1; h[$1] = h[$1] (h[$1] == "" ? "" : ", ") $2 }
+         END { for (i = 1; i <= n; i++) print order[i] " (" h[order[i]] ")" }' "$tmp_inc/unmerged" -)
+rm -rf "$tmp_inc"
 
 echo
 echo "Settled from the removed-paths list:"

@@ -414,8 +414,22 @@ runs every Monday and can be started by hand (Actions → Upstream check → Run
 workflow). It runs `scripts/check-upstream.sh --issue`, which compares
 `MTPROTO_LAYER` and the number of unmerged upstream commits. When the layer
 differs, it opens one issue labelled `upstream-sync`, or updates the open one.
-It only reports; it never merges or pushes. Close the issue when the merge
-lands.
+It only reports; it never merges or pushes, and it has only the rights to read
+the code and write issues. Close the issue when the merge lands. To try the
+script without touching GitHub, give it a made-up older layer:
+`scripts/check-upstream.sh --layer 230 --print-issue`.
+
+**If the weekly check stops.** In a public repository, GitHub disables
+scheduled workflows after 60 days without repository activity, and its
+documentation names no warning. You notice it in two places:
+
+- the Actions tab shows the Upstream check as disabled;
+- the open `upstream-sync` issue says "Last checked: <date>", and that date
+  stops moving.
+
+To turn it back on, use Actions → Upstream check → Enable workflow, or
+`gh workflow enable upstream-check.yml -R ai-church/autoproto`, then run it
+once by hand. Do not make commits only to keep it alive.
 
 **Doing an update.** On a new branch from `master`:
 
@@ -428,9 +442,14 @@ lands.
      upstream): they stay deleted;
    - new upstream files under those paths: they are dropped.
    It lists, and leaves to you: content conflicts, files deleted on one side
-   and changed on the other that are not on the list, and new upstream files
-   in directories autoproto keeps (keep them, or delete them and add them to
-   the list).
+   and changed on the other that are not on the list, new upstream files in
+   directories autoproto keeps (keep them, or delete them and add them to the
+   list), and files that merged cleanly but now include a header that is not
+   in the tree, which is the sign, found without a build, that they use code
+   autoproto removed.
+
+   Both scripts fetch upstream by URL (`https://github.com/tdlib/td`, master)
+   into `refs/tdlib/master`. They add no remote and never push.
 3. Resolve what it lists, build, run the tests, commit the merge, and open a
    pull request. Merge it with a merge commit, never a squash.
 
