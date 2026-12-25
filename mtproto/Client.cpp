@@ -88,7 +88,7 @@ void Client::on_auth_state(std::function<void(int state, const string &info)> ha
 
 void Client::run() {
   constexpr td::int32 EXTRA_THREADS = 3;
-  impl_->scheduler = td::make_unique<td::ConcurrentScheduler>(EXTRA_THREADS, 0);
+  impl_->scheduler = td::make_unique<td::ConcurrentScheduler>(EXTRA_THREADS);
 
   // Populate actor options
   auto opts = impl_->actor_options;

@@ -26,6 +26,7 @@
 #include "td/utils/common.h"
 #include "td/utils/logging.h"
 #include "td/utils/misc.h"
+#include "td/utils/port/config.h"
 #include "td/utils/port/sleep.h"
 #include "td/utils/Slice.h"
 #include "td/utils/SliceBuilder.h"
@@ -97,8 +98,12 @@ void NetQueryDispatcher::dispatch(NetQueryPtr net_query) {
       try_fix_migrate(net_query);
     } else if (code == NetQuery::Resend) {
       net_query->resend();
-    } else if (code == 420 && message == "FROZEN_METHOD_INVALID") {
-      net_query->set_error(Status::Error(406, message));
+    } else if (message == "SIM_BIND_REQUIRED" || message == "FROZEN_METHOD_INVALID") {
+      // autoproto has no SimBindingManager to release queries held by NetQueryDelayer,
+      // so the error is returned to the caller for users as well as for bots
+      if (code == 420) {
+        net_query->set_error(Status::Error(406, message));
+      }
     } else if (code < 0 || code == 500 ||
                (code == 420 && !begins_with(net_query->error().message(), "STORY_SEND_FLOOD_") &&
                 !begins_with(net_query->error().message(), "PREMIUM_SUB_ACTIVE_UNTIL_"))) {
@@ -243,7 +248,7 @@ Status NetQueryDispatcher::wait_dc_init(DcId dc_id, bool force) {
     int32 slow_net_scheduler_id = G()->get_slow_net_scheduler_id();
 
     auto raw_dc_id = dc_id.get_raw_id();
-    bool is_premium = G()->get_option_boolean("is_premium");
+    bool is_premium = G()->get_option_boolean("is_premium") || session_count > 1;
     int32 upload_session_count = (raw_dc_id != 2 && raw_dc_id != 4) || is_premium ? 8 : 4;
     int32 download_session_count = is_premium ? 8 : 2;
     int32 download_small_session_count = is_premium ? 8 : 2;
@@ -388,14 +393,27 @@ NetQueryDispatcher::NetQueryDispatcher(const std::function<ActorShared<>()> &cre
 NetQueryDispatcher::~NetQueryDispatcher() = default;
 
 void NetQueryDispatcher::try_fix_migrate(NetQueryPtr &net_query) {
+  if (net_query->dc_id().is_external()) {
+    return;
+  }
   auto error_message = net_query->error().message();
+  static constexpr CSlice file_migrate_prefix = "FILE_MIGRATE_";
+  if (begins_with(error_message, file_migrate_prefix)) {
+    auto new_dc_id = to_integer<int32>(error_message.substr(file_migrate_prefix.size()));
+    if (!DcId::is_valid(new_dc_id)) {
+      LOG(ERROR) << "Receive invalid DC ID in " << error_message;
+      return;
+    }
+    net_query->resend(DcId::internal(new_dc_id));
+    return;
+  }
   static constexpr CSlice prefixes[] = {"PHONE_MIGRATE_", "NETWORK_MIGRATE_", "USER_MIGRATE_"};
   for (auto &prefix : prefixes) {
     if (error_message.substr(0, prefix.size()) == prefix) {
       auto new_main_dc_id = to_integer<int32>(error_message.substr(prefix.size()));
       set_main_dc_id(new_main_dc_id);
 
-      if (!net_query->dc_id().is_main()) {
+      if (!net_query->dc_id().is_main() && DcId::is_valid(new_main_dc_id)) {
         LOG(ERROR) << "Receive " << error_message << " for query to non-main DC" << net_query->dc_id();
         net_query->resend(DcId::internal(new_main_dc_id));
       } else {
@@ -447,6 +465,14 @@ void NetQueryDispatcher::set_verification_token(int64 verification_id, string &&
   }
   send_closure_later(verifier_, &NetQueryVerifier::set_verification_token, verification_id, std::move(token),
                      std::move(promise));
+}
+
+void NetQueryDispatcher::release_held_queries(Slice error_message) {
+  std::lock_guard<std::mutex> guard(mutex_);
+  if (stop_flag_.load(std::memory_order_relaxed)) {
+    return;
+  }
+  send_closure_later(delayer_, &NetQueryDelayer::release, error_message.str());
 }
 
 }  // namespace td

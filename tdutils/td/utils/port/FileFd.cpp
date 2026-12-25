@@ -17,6 +17,7 @@
 #include "td/utils/FlatHashSet.h"
 #include "td/utils/logging.h"
 #include "td/utils/misc.h"
+#include "td/utils/port/config.h"
 #include "td/utils/port/detail/PollableFd.h"
 #include "td/utils/port/detail/skip_eintr.h"
 #include "td/utils/port/PollFlags.h"
@@ -120,7 +121,7 @@ Result<FileFd> FileFd::open(CSlice filepath, int32 flags, int32 mode) {
     return Status::Error(PSLICE() << "File \"" << filepath << "\" has failed to be " << PrintFlags{flags});
   }
 
-  if ((flags & (Write | Read)) == 0) {
+  if ((flags & (Write | Read)) == 0 && !(flags & WinStat)) {
     return Status::Error(PSLICE() << "File \"" << filepath << "\" can't be " << PrintFlags{flags});
   }
 
@@ -168,7 +169,7 @@ Result<FileFd> FileFd::open(CSlice filepath, int32 flags, int32 mode) {
     if (native_fd < MINIMUM_FILE_DESCRIPTOR) {
       ::close(native_fd);
       LOG(ERROR) << "Receive " << native_fd << " as a file descriptor";
-      int dummy_fd = detail::skip_eintr([&] { return ::open("/dev/null", O_RDONLY, 0); });
+      int dummy_fd = detail::skip_eintr([] { return ::open("/dev/null", O_RDONLY, 0); });
       if (dummy_fd < 0) {
         return OS_ERROR("Can't open /dev/null");
       }
@@ -180,7 +181,7 @@ Result<FileFd> FileFd::open(CSlice filepath, int32 flags, int32 mode) {
   // TODO: support modes
   auto r_filepath = to_wstring(filepath);
   if (r_filepath.is_error()) {
-    return Status::Error(PSLICE() << "Failed to convert file path \" << filepath << \" to UTF-16");
+    return Status::Error(PSLICE() << "Failed to convert file path \"" << filepath << "\" to UTF-16");
   }
   auto w_filepath = r_filepath.move_as_ok();
   DWORD desired_access = 0;
@@ -188,8 +189,7 @@ Result<FileFd> FileFd::open(CSlice filepath, int32 flags, int32 mode) {
     desired_access |= GENERIC_READ | GENERIC_WRITE;
   } else if (flags & Write) {
     desired_access |= GENERIC_WRITE;
-  } else {
-    CHECK(flags & Read);
+  } else if (flags & Read) {
     desired_access |= GENERIC_READ;
   }
 
@@ -449,6 +449,39 @@ Status FileFd::lock(LockFlags flags, const string &path, int32 max_tries) {
     }
   };
 
+  TRY_STATUS(do_lock(flags, path, max_tries));
+
+  if (flags == LockFlags::Write) {
+    need_local_unlock = false;
+  }
+  return Status::OK();
+}
+
+Result<FileFd> FileFd::open_locked(const string &path, int32 flags, int32 max_tries) {
+  CHECK(!path.empty());
+  if (max_tries <= 0) {
+    return Status::Error("Can't lock file: wrong max_tries");
+  }
+
+  VLOG(fd) << "Trying to lock file \"" << path << '"';
+  TRY_STATUS(create_local_lock(path, max_tries));
+
+  auto r_fd = open(path, flags);
+  if (r_fd.is_error()) {
+    remove_local_lock(path);
+    return r_fd.move_as_error();
+  }
+  auto fd = r_fd.move_as_ok();
+  auto status = fd.do_lock(LockFlags::Write, path, max_tries);
+  if (status.is_error()) {
+    fd.close();
+    remove_local_lock(path);
+    return std::move(status);
+  }
+  return std::move(fd);
+}
+
+Status FileFd::do_lock(LockFlags flags, const string &path, int32 max_tries) {
 #if TD_PORT_POSIX
   auto native_fd = get_native_fd().fd();
 #elif TD_PORT_WINDOWS
@@ -508,10 +541,6 @@ Status FileFd::lock(LockFlags flags, const string &path, int32 max_tries) {
     }
 
     break;
-  }
-
-  if (flags == LockFlags::Write) {
-    need_local_unlock = false;
   }
   return Status::OK();
 }

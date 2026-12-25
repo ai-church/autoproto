@@ -57,11 +57,17 @@ int DhCache::is_good_prime(Slice prime_str) const {
 }
 
 void DhCache::add_good_prime(Slice prime_str) const {
+  if (!can_save_primes_) {
+    return;
+  }
   std::lock_guard<std::mutex> guard(dh_cache_mutex());
   dh_cache_map()[good_prime_key(prime_str)] = "good";
 }
 
 void DhCache::add_bad_prime(Slice prime_str) const {
+  if (!can_save_primes_) {
+    return;
+  }
   std::lock_guard<std::mutex> guard(dh_cache_mutex());
   dh_cache_map()[good_prime_key(prime_str)] = "bad";
 }

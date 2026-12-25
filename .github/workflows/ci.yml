@@ -50,4 +50,4 @@ jobs:
 
       - name: Run unit tests
         working-directory: build
-        run: ctest --output-on-failure -R '^run_all_tests$'
+        run: ctest --output-on-failure --no-tests=error -R '^run_all_tests$'

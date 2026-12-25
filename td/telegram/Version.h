@@ -10,7 +10,7 @@
 
 namespace td {
 
-constexpr int32 MTPROTO_LAYER = 223;
+constexpr int32 MTPROTO_LAYER = 238;
 
 enum class Version : int32 {
   Initial,  // 0
@@ -72,6 +72,9 @@ enum class Version : int32 {
   SupportBotTopics,
   AddDiceFlags,
   AddStarGiftAttributeRarity,
+  AddPollCaption,
+  SupportRichMessages,  // 60
+  SupportEphemeralMessages,
   Next
 };
 
@@ -88,6 +91,7 @@ enum class DbVersion : int32 {
   StorePinnedDialogsInBinlog,
   AddMessageThreadSupport,
   AddMessageThreadDatabase,
+  EnableMessageFtsSecureDelete,
   Next
 };
 

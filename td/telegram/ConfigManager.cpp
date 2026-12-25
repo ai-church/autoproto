@@ -120,10 +120,6 @@ ActorOwn<> get_simple_config_mozilla_dns(Promise<SimpleConfigResult> promise, bo
   promise.set_error(Status::Error("Not implemented in stripped build"));
   return {};
 }
-ActorOwn<> get_simple_config_firebase_remote_config(Promise<SimpleConfigResult> promise, bool, Slice, bool, int32) {
-  promise.set_error(Status::Error("Not implemented in stripped build"));
-  return {};
-}
 ActorOwn<> get_simple_config_firebase_realtime(Promise<SimpleConfigResult> promise, bool, Slice, bool, int32) {
   promise.set_error(Status::Error("Not implemented in stripped build"));
   return {};
@@ -297,7 +293,7 @@ void ConfigManager::save_dc_options_update(const DcOptions &dc_options) {
     G()->td_db()->get_binlog_pmc()->erase("dc_options_update");
     return;
   }
-  G()->td_db()->get_binlog_pmc()->set("dc_options_update", log_event_store(dc_options).as_slice().str());
+  G()->td_db()->get_binlog_pmc()->set("dc_options_update", log_event_store(dc_options, false).as_slice().str());
 }
 
 DcOptions ConfigManager::load_dc_options_update() {

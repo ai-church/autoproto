@@ -6,8 +6,6 @@
 //
 #pragma once
 
-#include "td/utils/port/config.h"
-
 #include "td/utils/common.h"
 #include "td/utils/Slice.h"
 #include "td/utils/Status.h"
@@ -21,8 +19,9 @@
 
 namespace td {
 
-Result<string> idn_to_ascii(CSlice host);
+Result<string> idn_to_ascii(Slice host);
 
+class ServerSocketFd;
 class SocketFd;
 
 class IPAddress {
@@ -61,8 +60,9 @@ class IPAddress {
   Status init_ipv4_port(CSlice ipv4, int port) TD_WARN_UNUSED_RESULT;
   Status init_host_port(CSlice host, int port, bool prefer_ipv6 = false) TD_WARN_UNUSED_RESULT;
   Status init_host_port(CSlice host, CSlice port, bool prefer_ipv6 = false) TD_WARN_UNUSED_RESULT;
-  Status init_host_port(CSlice host_port) TD_WARN_UNUSED_RESULT;
+  Status init_host_port(Slice host_port) TD_WARN_UNUSED_RESULT;
   Status init_socket_address(const SocketFd &socket_fd) TD_WARN_UNUSED_RESULT;
+  Status init_socket_address(const ServerSocketFd &server_socket_fd) TD_WARN_UNUSED_RESULT;
   Status init_peer_address(const SocketFd &socket_fd) TD_WARN_UNUSED_RESULT;
 
   void clear_ipv6_interface();

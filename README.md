@@ -357,16 +357,24 @@ See [examples/smoke_test.cpp](examples/smoke_test.cpp).
 
 ## Updating the TL Schema
 
-When a new Telegram MTProto layer is released:
+autoproto takes `telegram_api.tl` and `mtproto_api.tl` from upstream
+[TDLib](https://github.com/tdlib/td), never from Telegram Desktop or another
+client: TDLib's transport and session code is written against TDLib's copy of
+the schema, so the two must come from the same upstream commit.
 
-### 1. Download the updated schema
+### 1. Merge upstream TDLib
 
 ```bash
-curl -L -o td/generate/scheme/telegram_api.tl \
-  https://github.com/telegramdesktop/tdesktop/raw/dev/Telegram/Resources/tl/api.tl
+git remote add upstream https://github.com/tdlib/td.git   # once
+git fetch upstream master
+git merge upstream/master
 ```
 
-The MTProto protocol schema (`mtproto_api.tl`) changes very rarely.
+Use a true merge (not a squash and not a copy of files), so that the next
+merge starts from a fresh merge base. The merge brings the new schema files in
+`td/generate/scheme/` and the matching `MTPROTO_LAYER` in
+`td/telegram/Version.h`. Files that autoproto removed stay removed; new
+upstream files outside the kept directories are not taken.
 
 ### 2. Rebuild
 

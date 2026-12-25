@@ -22,8 +22,6 @@ class DcOptionsSet {
  public:
   void add_dc_options(DcOptions dc_options);
 
-  DcOptions get_dc_options() const;
-
   struct Stat {
     double ok_at{-1000};
     double error_at{-1001};
@@ -46,7 +44,7 @@ class DcOptionsSet {
       if (ok_at > error_at && ok_at > check_at) {
         return State::Ok;
       }
-      if (check_at > ok_at && check_at > error_at) {
+      if (check_at > error_at) {
         return State::Checking;
       }
       return State::Error;
