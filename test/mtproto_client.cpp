@@ -17,8 +17,11 @@
 #include "td/actor/actor.h"
 #include "td/actor/ConcurrentScheduler.h"
 
+#include "td/utils/buffer.h"
 #include "td/utils/common.h"
+#include "td/utils/Slice.h"
 #include "td/utils/Time.h"
+#include "td/utils/tl_parsers.h"
 #include "td/utils/tests.h"
 
 #include <utility>
@@ -102,4 +105,64 @@ TEST(MtprotoClient, logged_out_after_ok) {
   ASSERT_EQ(2, states[0].first);
   ASSERT_EQ(5, states[1].first);
   ASSERT_STREQ("Main authorization key is invalid", states[1].second);
+}
+
+namespace {
+
+// updateShort with an update that has no fields, as it comes from the server
+td::tl_object_ptr<td::telegram_api::Updates> short_update(td::int32 update_id) {
+  td::int32 data[3] = {td::telegram_api::updateShort::ID, update_id, 1800000000};
+  td::BufferSlice bytes(td::Slice(reinterpret_cast<const char *>(data), sizeof(data)));
+  td::TlBufferParser parser(&bytes);
+  auto updates = td::telegram_api::Updates::fetch(parser);
+  parser.fetch_end();
+  CHECK(parser.get_error() == nullptr);
+  return updates;
+}
+
+}  // namespace
+
+TEST(MtprotoClient, update_login_token_goes_to_the_sign_in_before_authorization) {
+  td::ConcurrentScheduler scheduler(3);
+  td::MtprotoClient::Options options;
+  options.api_id = 1;
+  options.api_hash = "0";
+  options.use_network = false;
+  options.qr_login = true;  // the first export stays on its way: there is no network
+  auto actor = scheduler.create_actor_unsafe<td::MtprotoClient>(0, "MtprotoClient", std::move(options));
+  auto *client = actor.get_actor_unsafe();
+
+  td::vector<td::int32> handled;
+  client->set_update_handler([&](td::tl_object_ptr<td::telegram_api::Updates> updates) {
+    if (updates != nullptr && updates->get_id() == td::telegram_api::updateShort::ID) {
+      handled.push_back(static_cast<const td::telegram_api::updateShort &>(*updates).update_->get_id());
+    } else {
+      handled.push_back(updates == nullptr ? 0 : updates->get_id());
+    }
+  });
+  int ticks = 0;
+  client->set_tick_handler(0.01, [&, client] {
+    ticks++;
+    if (ticks == 1) {
+      // before authorization: updateLoginToken is the sign-in's, any other update the application's
+      client->on_update(short_update(td::telegram_api::updateLoginToken::ID), 0);
+      client->on_update(short_update(td::telegram_api::updateConfig::ID), 0);
+    } else if (ticks == 2) {
+      // after it: passed on like any other update
+      client->auth_manager()->set_authorized();
+      client->on_update(short_update(td::telegram_api::updateLoginToken::ID), 0);
+    } else if (ticks == 4) {
+      td::Scheduler::instance()->finish();
+    }
+  });
+
+  scheduler.start();
+  while (scheduler.run_main(10)) {
+  }
+  scheduler.finish();
+
+  ASSERT_EQ(4, ticks);
+  ASSERT_EQ(2u, handled.size());
+  ASSERT_EQ(td::telegram_api::updateConfig::ID, handled[0]);
+  ASSERT_EQ(td::telegram_api::updateLoginToken::ID, handled[1]);
 }

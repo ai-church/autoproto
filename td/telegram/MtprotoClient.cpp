@@ -140,6 +140,8 @@ void MtprotoClient::init() {
     auth_manager_->check_bot_token(0, std::move(options_.bot_token));
   } else if (!options_.phone_number.empty()) {
     auth_manager_->send_code(std::move(options_.phone_number));
+  } else if (options_.qr_login) {
+    auth_manager_->request_qr_code();
   }
 
   LOG(INFO) << "MtprotoClient initialized — MTProto stack wired";
@@ -161,6 +163,15 @@ void MtprotoClient::on_update(tl_object_ptr<telegram_api::Updates> updates, uint
     LOG(INFO) << "Received updatesTooLong — starting one-shot sync";
     handle_updates_too_long();
     return;
+  }
+  // as TDLib's UpdatesManager: before authorization, updateLoginToken goes to AuthManager, whatever the handler
+  if (updates && updates->get_id() == telegram_api::updateShort::ID && auth_manager_ != nullptr &&
+      !auth_manager_->is_authorized()) {
+    auto &update = static_cast<const telegram_api::updateShort &>(*updates).update_;
+    if (update != nullptr && update->get_id() == telegram_api::updateLoginToken::ID) {
+      send_closure(auth_manager_actor_, &AuthManager::on_update_login_token);
+      return;
+    }
   }
   if (update_handler_) {
     update_handler_(std::move(updates));

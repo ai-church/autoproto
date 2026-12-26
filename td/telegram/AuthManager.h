@@ -11,6 +11,7 @@
 #include "td/telegram/net/NetActor.h"
 #include "td/telegram/AuthAnswers.h"
 #include "td/telegram/net/NetQuery.h"
+#include "td/telegram/QrLogin.h"
 
 #include "td/actor/actor.h"
 
@@ -40,6 +41,11 @@ class AuthManager final : public NetActor {
   void check_code(string code);
   void check_password(string password);
 
+  // QR-code auth: auth.exportLoginToken, renewed until the code is scanned in an app where the account is signed in
+  void request_qr_code();
+  // updateLoginToken, also when the application has no update handler
+  void on_update_login_token();
+
   // Mark as already authorized (used when restoring a valid session)
   void set_authorized();
 
@@ -49,7 +55,8 @@ class AuthManager final : public NetActor {
 
   // Auth state callback
   // LoggedOut: the authorization was valid and is lost; info is the reason
-  enum class AuthState { WaitPhoneNumber, WaitCode, Ok, Error, WaitPassword, LoggedOut };
+  // WaitQrCode: info is the link tg://login?token=... to show as a QR code; sent again with each new token
+  enum class AuthState { WaitPhoneNumber, WaitCode, Ok, Error, WaitPassword, LoggedOut, WaitQrCode };
   using AuthStateCallback = std::function<void(AuthState, const string &)>;
   void set_auth_state_callback(AuthStateCallback callback) {
     auth_state_callback_ = std::move(callback);
@@ -64,13 +71,23 @@ class AuthManager final : public NetActor {
     WaitPhoneNumber,
     WaitCode,
     WaitPassword,
+    WaitQrCode,
     Ok,
     LoggingOut,
     DestroyingKeys,
     Closing
   } state_ = State::None;
 
-  enum class NetQueryType : int32 { None, BotAuthentication, SendCode, SignIn, GetPassword, CheckPassword };
+  enum class NetQueryType : int32 {
+    None,
+    BotAuthentication,
+    SendCode,
+    SignIn,
+    GetPassword,
+    CheckPassword,
+    ExportLoginToken,
+    ImportLoginToken
+  };
 
   ActorShared<> parent_;
   int32 api_id_;
@@ -84,12 +101,14 @@ class AuthManager final : public NetActor {
   uint64 net_query_id_ = 0;
   NetQueryType net_query_type_ = NetQueryType::None;
   AuthStateCallback auth_state_callback_;
+  QrLogin qr_login_;
 
   void on_result(NetQueryPtr net_query) final;
   void start_up() final;
   void tear_down() final;
   void timeout_expired() final;
   void notify_state(AuthState state, const string &info = {});
+  void do_qr_step(QrStep step);
   void on_authorization_answer(Result<telegram_api::object_ptr<telegram_api::auth_Authorization>> r_authorization,
                                State state_on_error);
 };
