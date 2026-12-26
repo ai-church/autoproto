@@ -182,11 +182,25 @@ void send(td::telegram_api::object_ptr<T> function,
 | State | Name            | Meaning                                    |
 | ----- | --------------- | ------------------------------------------ |
 | 0     | WaitPhoneNumber | Waiting for phone number                   |
-| 1     | WaitCode        | Verification code required                 |
+| 1     | WaitCode        | Verification code required — `info` is its kind: `app`, `sms`, `call`, `flash_call`, `missed_call`, `email`, `fragment_sms`, `firebase_sms`, `sms_word`, `sms_phrase` or `unknown` |
 | 2     | Ok              | Authenticated                              |
-| 3     | Error           | Failed — `info` contains the error message |
+| 3     | Error           | Failed — `info` contains the error message; sign-in answers that need a person start with a name and `:` (below) |
 | 4     | WaitPassword    | 2FA password required                      |
 | 5     | LoggedOut       | Authorization was valid and is lost — `info` gives the reason; sign in anew |
+
+Every code goes in through `submit_auth_code`; autoproto remembers its kind and
+sends an `email` code as `email_verification`, every other one as
+`phone_code`. Sign-in answers that autoproto does not follow give state 3
+with `info` starting with one of these names (compare the part before `:`):
+
+| Name                   | Meaning                                                                    |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `PAYMENT_REQUIRED`     | Telegram asks for a payment before it sends a code to this number          |
+| `SIGN_UP_REQUIRED`     | The number has no account; autoproto does not register                     |
+| `EMAIL_SETUP_REQUIRED` | No code was sent: a login email must be set up in an official app first    |
+
+State 2 (Ok) comes only with an authorization. Requests that carry a login
+code, a phone number, a password or a bot token are logged by their id only.
 
 ### Threads
 
