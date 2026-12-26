@@ -47,7 +47,8 @@ bool TlBufferParser::is_valid_utf8(Slice str) const {
   if (check_utf8(str)) {
     return true;
   }
-  LOG(WARNING) << "Wrong UTF-8 string [[" << str << "]] in " << format::as_hex_dump<4>(parent_->as_slice());
+  // autoproto: sizes only; the string and the answer it is in can be a message's text
+  LOG(WARNING) << "Wrong UTF-8 string of " << str.size() << " bytes in an answer of " << parent_->size() << " bytes";
   return false;
 }
 

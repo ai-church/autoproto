@@ -17,6 +17,7 @@
 #include "td/telegram/telegram_api.h"
 #include "td/telegram/UniqueId.h"
 
+#include "td/utils/as.h"
 #include "td/utils/buffer.h"
 #include "td/utils/common.h"
 #include "td/utils/format.h"
@@ -72,7 +73,10 @@ class SessionCallback final : public Session::Callback {
     auto updates = telegram_api::Updates::fetch(parser);
     parser.fetch_end();
     if (parser.get_error()) {
-      LOG(ERROR) << "Failed to fetch update: " << parser.get_error() << format::as_hex_dump<4>(update.as_slice());
+      // autoproto: the update's size and first constructor, not a dump of it, which can hold messages
+      int32 constructor = update.size() >= 4 ? as<int32>(update.as_slice().begin()) : 0;
+      LOG(ERROR) << "Failed to fetch update: " << parser.get_error() << " at byte " << parser.get_error_pos() << ", "
+                 << update.size() << " bytes, constructor " << format::as_hex(constructor);
       updates = nullptr;
     }
     send_closure_later(G()->td(), &MtprotoClient::on_update, std::move(updates), auth_key_id);
