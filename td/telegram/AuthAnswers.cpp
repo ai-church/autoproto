@@ -6,6 +6,7 @@
 //
 #include "td/telegram/AuthAnswers.h"
 
+#include "td/utils/misc.h"
 #include "td/utils/SliceBuilder.h"
 
 namespace td {
@@ -132,44 +133,11 @@ telegram_api::object_ptr<telegram_api::auth_signIn> make_sign_in(const string &p
   return telegram_api::make_object<telegram_api::auth_signIn>(0, phone_number, phone_code_hash, code, nullptr);
 }
 
-bool may_log_request_content(int32 function_id) {
-  // every auth.* function (generated from layer 238): the generated to_string hides phone_code, password,
-  // api_hash and bot_auth_token, but not phone_number, phone_code_hash or emailVerificationCode.code
-  switch (function_id) {
-    case telegram_api::auth_acceptLoginToken::ID:
-    case telegram_api::auth_bindTempAuthKey::ID:
-    case telegram_api::auth_cancelCode::ID:
-    case telegram_api::auth_cancelWebTokenAuthorization::ID:
-    case telegram_api::auth_checkPaidAuth::ID:
-    case telegram_api::auth_checkPassword::ID:
-    case telegram_api::auth_checkRecoveryPassword::ID:
-    case telegram_api::auth_dropTempAuthKeys::ID:
-    case telegram_api::auth_exportAuthorization::ID:
-    case telegram_api::auth_exportLoginToken::ID:
-    case telegram_api::auth_finishFirebasePnvLogin::ID:
-    case telegram_api::auth_finishPasskeyLogin::ID:
-    case telegram_api::auth_firebasePnvSignUp::ID:
-    case telegram_api::auth_importAuthorization::ID:
-    case telegram_api::auth_importBotAuthorization::ID:
-    case telegram_api::auth_importLoginToken::ID:
-    case telegram_api::auth_importWebTokenAuthorization::ID:
-    case telegram_api::auth_initFirebasePnvLogin::ID:
-    case telegram_api::auth_initPasskeyLogin::ID:
-    case telegram_api::auth_logOut::ID:
-    case telegram_api::auth_recoverPassword::ID:
-    case telegram_api::auth_reportMissingCode::ID:
-    case telegram_api::auth_requestFirebaseSms::ID:
-    case telegram_api::auth_requestPasswordRecovery::ID:
-    case telegram_api::auth_resendCode::ID:
-    case telegram_api::auth_resetAuthorizations::ID:
-    case telegram_api::auth_resetLoginEmail::ID:
-    case telegram_api::auth_sendCode::ID:
-    case telegram_api::auth_signIn::ID:
-    case telegram_api::auth_signUp::ID:
-      return false;
-    default:
-      return true;
-  }
+// for logs: an auth.* request by its name only; the generated text hides phone_code, password, api_hash and
+// bot_auth_token, but not phone_number, phone_code_hash or emailVerificationCode.code
+string request_for_log(const telegram_api::Function &function) {
+  auto text = to_string(function);
+  return begins_with(text, "auth.") ? text.substr(0, text.find_first_of(" \n{")) : text;
 }
 
 }  // namespace td

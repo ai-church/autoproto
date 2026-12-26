@@ -221,7 +221,7 @@ goes back to waiting for a phone number:
 | `EMAIL_SETUP_REQUIRED` | No code was sent: a login email must be set up in an official app first    |
 
 State 2 (Ok) comes only with an authorization. `auth.*` requests are logged
-by their id only (the generated text hides codes and passwords, but not the
+by their name only (the generated text hides codes and passwords, but not the
 phone number, the code hash or an email code), and an answer to them that
 cannot be parsed is logged by its size and first constructor, not dumped.
 

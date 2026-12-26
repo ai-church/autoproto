@@ -115,7 +115,8 @@ class AuthCodeState {
   AuthCodeKind kind_ = AuthCodeKind::Unknown;
 };
 
-// for logs: false for every auth.* request; they can carry a login code, a phone number or a code hash
-bool may_log_request_content(int32 function_id);
+// for logs: an auth.* request by its name only (it can carry a phone number, a code hash or an email code),
+// any other one in full
+string request_for_log(const telegram_api::Function &function);
 
 }  // namespace td

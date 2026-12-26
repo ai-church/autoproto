@@ -186,13 +186,15 @@ TEST(AuthAnswers, email_code_goes_into_email_verification) {
   ASSERT_EQ(1, flags_of(stored(*sms)));
 }
 
-TEST(AuthAnswers, sign_in_requests_are_not_logged) {
-  ASSERT_TRUE(!td::may_log_request_content(td::telegram_api::auth_signIn::ID));
-  ASSERT_TRUE(!td::may_log_request_content(td::telegram_api::auth_sendCode::ID));
-  ASSERT_TRUE(!td::may_log_request_content(td::telegram_api::auth_checkPassword::ID));
-  ASSERT_TRUE(!td::may_log_request_content(td::telegram_api::auth_importBotAuthorization::ID));
-  ASSERT_TRUE(td::may_log_request_content(td::telegram_api::help_getConfig::ID));
-  ASSERT_TRUE(td::may_log_request_content(td::telegram_api::updates_getChannelDifference::ID));
+TEST(AuthAnswers, sign_in_requests_are_logged_by_name_only) {
+  auto email = td::make_sign_in("+10000000000", "hash", "12345", td::AuthCodeKind::Email);
+  ASSERT_STREQ("auth.signIn", td::request_for_log(*email));
+  auto difference = td::telegram_api::updates_getChannelDifference(
+      0, true, td::telegram_api::make_object<td::telegram_api::inputChannel>(5, 6),
+      td::telegram_api::make_object<td::telegram_api::channelMessagesFilterEmpty>(), 777, 100);
+  auto text = td::request_for_log(difference);
+  ASSERT_TRUE(td::begins_with(text, "updates.getChannelDifference"));
+  ASSERT_TRUE(text.find("777") != td::string::npos);
 }
 
 TEST(AuthAnswers, cut_off_answer_is_an_error) {

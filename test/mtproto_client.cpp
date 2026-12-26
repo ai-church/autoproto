@@ -64,7 +64,9 @@ TEST(MtprotoClient, tick_repeats_and_stop_ends_run) {
 }
 
 TEST(MtprotoClient, logged_out_after_ok) {
-  td::ConcurrentScheduler scheduler(0);
+  // extra threads, as in Client::run: GenAuthKeyActor keeps a thread-local semaphore, so a second client on the same
+  // thread as the first would use the first one's destroyed actor
+  td::ConcurrentScheduler scheduler(3);
   td::MtprotoClient::Options options;
   options.api_id = 1;
   options.api_hash = "0";

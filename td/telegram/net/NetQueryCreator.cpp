@@ -43,12 +43,8 @@ NetQueryPtr NetQueryCreator::create_with_prefix(const telegram_api::object_ptr<t
 NetQueryPtr NetQueryCreator::create(uint64 id, const telegram_api::object_ptr<telegram_api::Function> &prefix,
                                     const telegram_api::Function &function, vector<ChainId> &&chain_ids, DcId dc_id,
                                     NetQuery::Type type, NetQuery::AuthFlag auth_flag) {
-  // sign-in requests carry a login code, a phone number, a password or a bot token: only their id is logged
-  if (may_log_request_content(function.get_id())) {
-    LOG(INFO) << "Create query " << (prefix != nullptr ? "with a prefix " : "") << to_string(function);
-  } else {
-    LOG(INFO) << "Create query " << (prefix != nullptr ? "with a prefix " : "") << format::as_hex(function.get_id());
-  }
+  // auth.* requests by their name only: they can carry a phone number, a code hash or an email code
+  LOG(INFO) << "Create query " << (prefix != nullptr ? "with a prefix " : "") << request_for_log(function);
   string prefix_str;
   if (prefix != nullptr) {
     auto storer = DefaultStorer<telegram_api::Function>(*prefix);
@@ -83,11 +79,7 @@ NetQueryPtr NetQueryCreator::create(uint64 id, const telegram_api::object_ptr<te
       if ((auth_manager == nullptr || !auth_manager->was_authorized()) && auth_flag == NetQuery::AuthFlag::On &&
           tl_constructor != telegram_api::auth_exportAuthorization::ID &&
           tl_constructor != telegram_api::auth_bindTempAuthKey::ID) {
-        if (may_log_request_content(tl_constructor)) {
-          LOG(ERROR) << "Send query before authorization: " << to_string(function);
-        } else {
-          LOG(ERROR) << "Send query before authorization: " << format::as_hex(tl_constructor);
-        }
+        LOG(ERROR) << "Send query before authorization: " << request_for_log(function);
       }
     }
   }
