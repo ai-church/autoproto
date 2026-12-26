@@ -190,8 +190,29 @@ void send(td::telegram_api::object_ptr<T> function,
 
 Every code goes in through `submit_auth_code`; autoproto remembers its kind and
 sends an `email` code as `email_verification`, every other one as
-`phone_code`. Sign-in answers that autoproto does not follow give state 3
-with `info` starting with one of these names (compare the part before `:`):
+`phone_code`. After a wrong code (a server error such as
+`[Error : 400 : PHONE_CODE_INVALID]`) the state stays WaitCode and the kind
+is kept, so the next try goes the same way.
+
+| `info` for WaitCode | Where the person finds the code                               |
+| ------------------- | ------------------------------------------------------------- |
+| `app`               | in a Telegram app where the account is signed in              |
+| `sms`               | in an SMS                                                     |
+| `call`              | read out in a phone call                                      |
+| `flash_call`        | the calling number of a missed call                           |
+| `missed_call`       | the last digits of a missed call's number                     |
+| `email`             | in an email to the account's login address                    |
+| `fragment_sms`      | in Fragment                                                   |
+| `firebase_sms`      | in an SMS sent through Firebase                               |
+| `sms_word`          | a word in an SMS                                              |
+| `sms_phrase`        | a phrase in an SMS: several words, so read the whole line     |
+| `unknown`           | a kind autoproto does not know                                |
+
+Server errors keep the form `[Error : <code> : <TEXT>]`. A bot's
+`FLOOD_WAIT: retry in Ns` is not final: the library tries again by itself.
+Sign-in answers that autoproto does not follow give state 3 with `info`
+starting with one of these names (compare the part before `:`); the state
+goes back to waiting for a phone number:
 
 | Name                   | Meaning                                                                    |
 | ---------------------- | -------------------------------------------------------------------------- |
@@ -199,8 +220,10 @@ with `info` starting with one of these names (compare the part before `:`):
 | `SIGN_UP_REQUIRED`     | The number has no account; autoproto does not register                     |
 | `EMAIL_SETUP_REQUIRED` | No code was sent: a login email must be set up in an official app first    |
 
-State 2 (Ok) comes only with an authorization. Requests that carry a login
-code, a phone number, a password or a bot token are logged by their id only.
+State 2 (Ok) comes only with an authorization. `auth.*` requests are logged
+by their id only (the generated text hides codes and passwords, but not the
+phone number, the code hash or an email code), and an answer to them that
+cannot be parsed is logged by its size and first constructor, not dumped.
 
 ### Threads
 

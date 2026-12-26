@@ -10,7 +10,15 @@
 
 #include "td/telegram/telegram_api.h"
 
+#include "td/utils/buffer.h"
 #include "td/utils/common.h"
+#include "td/utils/format.h"
+#include "td/utils/logging.h"
+#include "td/utils/SliceBuilder.h"
+#include "td/utils/Status.h"
+#include "td/utils/tl_parsers.h"
+
+#include <cstring>
 
 namespace td {
 
@@ -50,7 +58,26 @@ AuthAnswer on_authorization(const telegram_api::auth_Authorization &authorizatio
 telegram_api::object_ptr<telegram_api::auth_signIn> make_sign_in(const string &phone_number, const string &phone_code_hash,
                                                                  const string &code, AuthCodeKind kind);
 
-// for logs: false for requests that carry a login code, a phone number, a password or a bot token
+// Parses the answer to a sign-in request. Unlike fetch_result, a failure logs only the request's name, the
+// answer's size and its first constructor: the answer can hold the user's phone number.
+template <class T>
+Result<typename T::ReturnType> parse_auth_answer(const BufferSlice &answer, const char *name) {
+  TlBufferParser parser(&answer);
+  auto result = T::fetch_result(parser);
+  parser.fetch_end();
+  if (parser.get_error() != nullptr) {
+    int32 constructor = 0;
+    if (answer.size() >= 4) {
+      std::memcpy(&constructor, answer.as_slice().data(), 4);
+    }
+    LOG(ERROR) << "Can't parse the answer to " << name << ": " << answer.size() << " bytes, constructor "
+               << format::as_hex(constructor);
+    return Status::Error(500, PSLICE() << "Can't parse the answer to " << name);
+  }
+  return std::move(result);
+}
+
+// for logs: false for every auth.* request; they can carry a login code, a phone number or a code hash
 bool may_log_request_content(int32 function_id);
 
 }  // namespace td

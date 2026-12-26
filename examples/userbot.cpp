@@ -106,8 +106,9 @@ int main() {
   client->auth_with_phone(phone_str);
 
   client->on_auth_state([&](int state, const td::string &info) {
-    if (state == 1) {  // WaitCode
-      std::cout << "Enter the verification code: " << std::flush;
+    if (state == 1) {  // WaitCode; info is the kind of code: app, sms, call, email, sms_phrase, ...
+      // the whole line: an sms_word or sms_phrase code is one or more words
+      std::cout << "Enter the code (" << info << "): " << std::flush;
       std::string code;
       std::getline(std::cin, code);
       client->submit_auth_code(std::move(code));

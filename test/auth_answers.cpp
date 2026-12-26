@@ -8,8 +8,15 @@
 // here and parsed the way AuthManager parses them. Nothing signs in.
 //
 #include "td/telegram/AuthAnswers.h"
+#include "td/telegram/AuthManager.h"
+#include "td/telegram/Global.h"
+#include "td/telegram/MtprotoClient.h"
+#include "td/telegram/net/NetQueryCreator.h"
 #include "td/telegram/net/NetQuery.h"
 #include "td/telegram/telegram_api.h"
+
+#include "td/actor/actor.h"
+#include "td/actor/ConcurrentScheduler.h"
 
 #include "td/utils/buffer.h"
 #include "td/utils/common.h"
@@ -18,6 +25,7 @@
 #include "td/utils/tests.h"
 
 #include <cstring>
+#include <utility>
 
 namespace {
 
@@ -192,4 +200,82 @@ TEST(AuthAnswers, sign_in_requests_are_not_logged) {
   ASSERT_TRUE(!td::may_log_request_content(td::telegram_api::auth_importBotAuthorization::ID));
   ASSERT_TRUE(td::may_log_request_content(td::telegram_api::help_getConfig::ID));
   ASSERT_TRUE(td::may_log_request_content(td::telegram_api::updates_getChannelDifference::ID));
+}
+
+TEST(AuthAnswers, cut_off_answer_is_an_error) {
+  Bytes bytes;
+  bytes.i32(td::telegram_api::auth_authorization::ID).i32(0).i32(td::telegram_api::userEmpty::ID);   // no id
+  auto r = td::parse_auth_answer<td::telegram_api::auth_signIn>(bytes.slice(), "auth.signIn");
+  ASSERT_TRUE(r.is_error());
+  ASSERT_STREQ("Can't parse the answer to auth.signIn", r.error().message());
+}
+
+// AuthManager on an offline client: the answers are handed to it as made-up queries
+TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
+  td::ConcurrentScheduler scheduler(0);
+  td::MtprotoClient::Options options;
+  options.api_id = 1;
+  options.api_hash = "0";
+  options.use_network = false;
+  auto actor = scheduler.create_actor_unsafe<td::MtprotoClient>(0, "MtprotoClient", std::move(options));
+  auto *client = actor.get_actor_unsafe();
+  td::vector<std::pair<int, td::string>> states;
+  client->set_auth_state_callback([&](int state, const td::string &info) { states.emplace_back(state, info); });
+
+  auto answer = [](td::BufferSlice bytes) {
+    auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
+    query->set_ok(std::move(bytes));
+    return query;
+  };
+  auto fail = [](td::Status error) {
+    auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
+    query->set_error(std::move(error));
+    return query;
+  };
+  bool second_try_is_email = false, kind_cleared_after_sign_up = false;
+  int ticks = 0;
+  client->set_tick_handler(0.01, [&, client] {
+    if (++ticks != 1) {
+      td::Scheduler::instance()->finish();
+      return;
+    }
+    auto *auth = client->auth_manager();
+    td::NetQueryCallback *callback = auth;
+    auth->send_code("+10000000000");
+    Bytes email;
+    email.i32(td::telegram_api::auth_sentCode::ID)
+        .i32(0)
+        .i32(td::telegram_api::auth_sentCodeTypeEmailCode::ID)
+        .i32(0)
+        .str("a**@example.com")
+        .i32(6)
+        .str("hash123");
+    callback->on_result(answer(email.slice()));
+    auth->check_code("111111");
+    callback->on_result(fail(td::Status::Error(400, "PHONE_CODE_INVALID")));
+    // still waiting for the code, and the second try goes into email_verification again
+    auto second = auth->sign_in_request("222222");
+    second_try_is_email = second->phone_code_.empty() && second->email_verification_ != nullptr &&
+                          auth->code_kind() == td::AuthCodeKind::Email;
+    auth->check_code("222222");
+    Bytes sign_up;
+    sign_up.i32(td::telegram_api::auth_authorizationSignUpRequired::ID).i32(0);
+    callback->on_result(answer(sign_up.slice()));
+    kind_cleared_after_sign_up = auth->code_kind() == td::AuthCodeKind::Unknown && auth->phone_code_hash().empty();
+  });
+
+  scheduler.start();
+  while (scheduler.run_main(10)) {
+  }
+  scheduler.finish();
+
+  ASSERT_TRUE(second_try_is_email);
+  ASSERT_TRUE(kind_cleared_after_sign_up);
+  ASSERT_EQ(3u, states.size());
+  ASSERT_EQ(1, states[0].first);
+  ASSERT_STREQ("email", states[0].second);
+  ASSERT_EQ(3, states[1].first);
+  ASSERT_STREQ("[Error : 400 : PHONE_CODE_INVALID]", states[1].second);
+  ASSERT_EQ(3, states[2].first);
+  ASSERT_TRUE(td::begins_with(states[2].second, "SIGN_UP_REQUIRED: "));
 }

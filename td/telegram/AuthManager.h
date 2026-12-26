@@ -47,6 +47,12 @@ class AuthManager final : public NetActor {
     return phone_code_hash_;
   }
 
+  // the auth.signIn that check_code sends for this code: by the kind of the code that was sent
+  telegram_api::object_ptr<telegram_api::auth_signIn> sign_in_request(const string &code) const;
+  AuthCodeKind code_kind() const {
+    return code_kind_;
+  }
+
   // Auth state callback
   // LoggedOut: the authorization was valid and is lost; info is the reason
   enum class AuthState { WaitPhoneNumber, WaitCode, Ok, Error, WaitPassword, LoggedOut };

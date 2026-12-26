@@ -58,6 +58,8 @@ void AuthManager::check_bot_token(uint64 query_id, string bot_token) {
 
 void AuthManager::send_code(string phone_number) {
   phone_number_ = std::move(phone_number);
+  phone_code_hash_.clear();
+  code_kind_ = AuthCodeKind::Unknown;
   net_query_type_ = NetQueryType::SendCode;
   auto settings = telegram_api::make_object<telegram_api::codeSettings>(
       0, false, false, false, false, false, false, std::vector<td::BufferSlice>{}, string(), false);
@@ -70,7 +72,7 @@ void AuthManager::send_code(string phone_number) {
 void AuthManager::check_code(string code) {
   net_query_type_ = NetQueryType::SignIn;
   // an email code goes into email_verification, every other kind into phone_code
-  auto query = G()->net_query_creator().create_unauth(*make_sign_in(phone_number_, phone_code_hash_, code, code_kind_));
+  auto query = G()->net_query_creator().create_unauth(*sign_in_request(code));
   net_query_id_ = query->id();
   G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }
@@ -114,7 +116,8 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       notify_state(AuthState::Error, PSTRING() << net_query->error());
     } else {
       auto buffer = net_query->move_as_ok();
-      on_authorization_answer(fetch_result<telegram_api::auth_importBotAuthorization>(buffer), State::WaitPhoneNumber);
+      on_authorization_answer(parse_auth_answer<telegram_api::auth_importBotAuthorization>(buffer, "auth.importBotAuthorization"),
+                              State::WaitPhoneNumber);
     }
     net_query_type_ = NetQueryType::None;
   } else if (net_query_type_ == NetQueryType::SendCode) {
@@ -123,7 +126,7 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       notify_state(AuthState::Error, PSTRING() << net_query->error());
     } else {
       auto buffer = net_query->move_as_ok();
-      auto r_sent_code = fetch_result<telegram_api::auth_sendCode>(buffer);
+      auto r_sent_code = parse_auth_answer<telegram_api::auth_sendCode>(buffer, "auth.sendCode");
       if (r_sent_code.is_error()) {
         LOG(ERROR) << "Failed to parse auth.sentCode: " << r_sent_code.error();
         notify_state(AuthState::Error, PSTRING() << r_sent_code.error());
@@ -147,6 +150,8 @@ void AuthManager::on_result(NetQueryPtr net_query) {
           case AuthAnswer::Result::Error:
             LOG(WARNING) << "send_code: " << answer.info;
             state_ = State::WaitPhoneNumber;
+            phone_code_hash_.clear();
+            code_kind_ = AuthCodeKind::Unknown;
             notify_state(AuthState::Error, answer.info);
             break;
         }
@@ -167,7 +172,7 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       }
     } else {
       auto buffer = net_query->move_as_ok();
-      on_authorization_answer(fetch_result<telegram_api::auth_signIn>(buffer), State::WaitCode);
+      on_authorization_answer(parse_auth_answer<telegram_api::auth_signIn>(buffer, "auth.signIn"), State::WaitCode);
     }
     net_query_type_ = NetQueryType::None;
   } else if (net_query_type_ == NetQueryType::GetPassword) {
@@ -178,7 +183,7 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       return;
     }
     auto buffer = net_query->move_as_ok();
-    auto r_password = fetch_result<telegram_api::account_getPassword>(buffer);
+    auto r_password = parse_auth_answer<telegram_api::account_getPassword>(buffer, "account.getPassword");
     if (r_password.is_error()) {
       LOG(ERROR) << "Failed to parse account.password: " << r_password.error();
       notify_state(AuthState::Error, PSTRING() << r_password.error());
@@ -348,7 +353,8 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       notify_state(AuthState::Error, PSTRING() << net_query->error());
     } else {
       auto buffer = net_query->move_as_ok();
-      on_authorization_answer(fetch_result<telegram_api::auth_checkPassword>(buffer), State::WaitPassword);
+      on_authorization_answer(parse_auth_answer<telegram_api::auth_checkPassword>(buffer, "auth.checkPassword"),
+                              State::WaitPassword);
     }
     net_query_type_ = NetQueryType::None;
   }
@@ -371,7 +377,13 @@ void AuthManager::on_authorization_answer(Result<telegram_api::object_ptr<telegr
   }
   LOG(WARNING) << "Sign-in: " << answer.info;
   state_ = State::WaitPhoneNumber;
+  phone_code_hash_.clear();
+  code_kind_ = AuthCodeKind::Unknown;
   notify_state(AuthState::Error, answer.info);
+}
+
+telegram_api::object_ptr<telegram_api::auth_signIn> AuthManager::sign_in_request(const string &code) const {
+  return make_sign_in(phone_number_, phone_code_hash_, code, code_kind_);
 }
 
 void AuthManager::notify_state(AuthState auth_state, const string &info) {
