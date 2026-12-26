@@ -44,18 +44,7 @@ class AuthManager final : public NetActor {
   void set_authorized();
 
   const string &phone_code_hash() const {
-    return phone_code_hash_;
-  }
-
-  // the auth.signIn that check_code sends for this code: by the kind of the code that was sent
-  telegram_api::object_ptr<telegram_api::auth_signIn> sign_in_request(const string &code) const;
-  AuthCodeKind code_kind() const {
-    return code_kind_;
-  }
-
-  // for offline tests: the requests go to sink instead of the network, and the test answers them by on_result
-  void set_query_sink(std::function<void(NetQueryPtr)> sink) {
-    query_sink_ = std::move(sink);
+    return code_state_.phone_code_hash();
   }
 
   // Auth state callback
@@ -88,21 +77,18 @@ class AuthManager final : public NetActor {
   string api_hash_;
   string bot_token_;
   string phone_number_;
-  string phone_code_hash_;
-  AuthCodeKind code_kind_ = AuthCodeKind::Unknown;
+  AuthCodeState code_state_;
   string pending_password_;
   bool is_bot_ = false;
   uint64 query_id_ = 0;
   uint64 net_query_id_ = 0;
   NetQueryType net_query_type_ = NetQueryType::None;
   AuthStateCallback auth_state_callback_;
-  std::function<void(NetQueryPtr)> query_sink_;
 
   void on_result(NetQueryPtr net_query) final;
   void start_up() final;
   void tear_down() final;
   void timeout_expired() final;
-  void send_query(NetQueryPtr query);
   void notify_state(AuthState state, const string &info = {});
   void on_authorization_answer(Result<telegram_api::object_ptr<telegram_api::auth_Authorization>> r_authorization,
                                State state_on_error);

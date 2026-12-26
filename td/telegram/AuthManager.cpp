@@ -53,28 +53,27 @@ void AuthManager::check_bot_token(uint64 query_id, string bot_token) {
       telegram_api::auth_importBotAuthorization(0, api_id_, api_hash_, bot_token_));
   query_id_ = query_id;
   net_query_id_ = query->id();
-  send_query(std::move(query));
+  G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }
 
 void AuthManager::send_code(string phone_number) {
   phone_number_ = std::move(phone_number);
-  phone_code_hash_.clear();
-  code_kind_ = AuthCodeKind::Unknown;
+  code_state_.reset();
   net_query_type_ = NetQueryType::SendCode;
   auto settings = telegram_api::make_object<telegram_api::codeSettings>(
       0, false, false, false, false, false, false, std::vector<td::BufferSlice>{}, string(), false);
   auto query = G()->net_query_creator().create_unauth(
       telegram_api::auth_sendCode(phone_number_, api_id_, api_hash_, std::move(settings)));
   net_query_id_ = query->id();
-  send_query(std::move(query));
+  G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }
 
 void AuthManager::check_code(string code) {
   net_query_type_ = NetQueryType::SignIn;
   // an email code goes into email_verification, every other kind into phone_code
-  auto query = G()->net_query_creator().create_unauth(*sign_in_request(code));
+  auto query = G()->net_query_creator().create_unauth(*code_state_.sign_in(phone_number_, code));
   net_query_id_ = query->id();
-  send_query(std::move(query));
+  G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }
 
 void AuthManager::check_password(string password) {
@@ -82,7 +81,7 @@ void AuthManager::check_password(string password) {
   net_query_type_ = NetQueryType::GetPassword;
   auto query = G()->net_query_creator().create_unauth(telegram_api::account_getPassword());
   net_query_id_ = query->id();
-  send_query(std::move(query));
+  G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }
 
 void AuthManager::set_authorized() {
@@ -133,10 +132,9 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       } else {
         auto sent_code = r_sent_code.move_as_ok();
         auto answer = on_sent_code(*sent_code);
+        code_state_.on_sent_code(answer);
         switch (answer.result) {
           case AuthAnswer::Result::WaitCode:
-            phone_code_hash_ = std::move(answer.phone_code_hash);
-            code_kind_ = answer.code_kind;
             state_ = State::WaitCode;
             // the kind only: no code, phone number or email pattern goes to the log
             LOG(INFO) << "Code sent (" << answer.info << "), waiting for it";
@@ -150,8 +148,6 @@ void AuthManager::on_result(NetQueryPtr net_query) {
           case AuthAnswer::Result::Error:
             LOG(WARNING) << "send_code: " << answer.info;
             state_ = State::WaitPhoneNumber;
-            phone_code_hash_.clear();
-            code_kind_ = AuthCodeKind::Unknown;
             notify_state(AuthState::Error, answer.info);
             break;
         }
@@ -345,7 +341,7 @@ void AuthManager::on_result(NetQueryPtr net_query) {
     net_query_type_ = NetQueryType::CheckPassword;
     auto cquery = G()->net_query_creator().create_unauth(telegram_api::auth_checkPassword(std::move(srp_check)));
     net_query_id_ = cquery->id();
-    send_query(std::move(cquery));
+    G()->net_query_dispatcher().dispatch_with_callback(std::move(cquery), actor_shared(this));
   } else if (net_query_type_ == NetQueryType::CheckPassword) {
     if (net_query->is_error()) {
       LOG(ERROR) << "auth.checkPassword failed: " << net_query->error();
@@ -377,20 +373,8 @@ void AuthManager::on_authorization_answer(Result<telegram_api::object_ptr<telegr
   }
   LOG(WARNING) << "Sign-in: " << answer.info;
   state_ = State::WaitPhoneNumber;
-  phone_code_hash_.clear();
-  code_kind_ = AuthCodeKind::Unknown;
+  code_state_.on_named_error();
   notify_state(AuthState::Error, answer.info);
-}
-
-void AuthManager::send_query(NetQueryPtr query) {
-  if (query_sink_) {
-    return query_sink_(std::move(query));
-  }
-  G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
-}
-
-telegram_api::object_ptr<telegram_api::auth_signIn> AuthManager::sign_in_request(const string &code) const {
-  return make_sign_in(phone_number_, phone_code_hash_, code, code_kind_);
 }
 
 void AuthManager::notify_state(AuthState auth_state, const string &info) {

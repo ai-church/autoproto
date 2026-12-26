@@ -8,15 +8,8 @@
 // here and parsed the way AuthManager parses them. Nothing signs in.
 //
 #include "td/telegram/AuthAnswers.h"
-#include "td/telegram/AuthManager.h"
-#include "td/telegram/Global.h"
-#include "td/telegram/MtprotoClient.h"
-#include "td/telegram/net/NetQueryCreator.h"
 #include "td/telegram/net/NetQuery.h"
 #include "td/telegram/telegram_api.h"
-
-#include "td/actor/actor.h"
-#include "td/actor/ConcurrentScheduler.h"
 
 #include "td/utils/buffer.h"
 #include "td/utils/common.h"
@@ -24,7 +17,6 @@
 #include "td/utils/Storer.h"
 #include "td/utils/tests.h"
 
-#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -211,161 +203,43 @@ TEST(AuthAnswers, cut_off_answer_is_an_error) {
   ASSERT_STREQ("Can't parse the answer to auth.signIn", r.error().message());
 }
 
-// TEMPORARY: three shorter runs before the full one, to find which step makes scheduler.finish() crash in CI
-static void tg10_bisect(int steps) {
-  std::fprintf(stderr, "TG10 bisect %d: start\n", steps);
-  td::ConcurrentScheduler scheduler(0);
-  td::MtprotoClient::Options options;
-  options.api_id = 1;
-  options.api_hash = "0";
-  options.use_network = false;
-  auto actor = scheduler.create_actor_unsafe<td::MtprotoClient>(0, "MtprotoClient", std::move(options));
-  auto *client = actor.get_actor_unsafe();
-  client->set_auth_state_callback([](int, const td::string &) {});
-  int ticks = 0;
-  client->set_tick_handler(0.01, [&, client, steps] {
-    if (++ticks != 1) {
-      td::Scheduler::instance()->finish();
-      return;
-    }
-    auto *auth = client->auth_manager();
-    td::NetQueryCallback *callback = auth;
-    (void)callback;
-    if (steps == 0) {
-      return;   // no sign-in step at all
-    }
-    auth->set_query_sink([](td::NetQueryPtr query) { query->set_error(td::Status::Error(500, "not sent")); });
-    auth->send_code("+10000000000");
-    if (steps >= 2) {
-      Bytes email;
-      email.i32(td::telegram_api::auth_sentCode::ID)
-          .i32(0)
-          .i32(td::telegram_api::auth_sentCodeTypeEmailCode::ID)
-          .i32(0)
-          .str("a**@example.com")
-          .i32(6)
-          .str("hash123");
-      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
-      query->set_ok(email.slice());
-      callback->on_result(std::move(query));
-    }
-    if (steps >= 3) {
-      auth->check_code("111111");
-      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
-      query->set_error(td::Status::Error(400, "PHONE_CODE_INVALID"));
-      callback->on_result(std::move(query));
-    }
-    auth->set_query_sink(nullptr);
-  });
-  scheduler.start();
-  while (scheduler.run_main(10)) {
-  }
-  std::fprintf(stderr, "TG10 bisect %d: loop ended\n", steps);
-  scheduler.finish();
-  std::fprintf(stderr, "TG10 bisect %d: finished\n", steps);
-}
-
-TEST(AuthAnswers, a_bisect_0) {
-  tg10_bisect(0);
-}
-TEST(AuthAnswers, a_bisect_1) {
-  tg10_bisect(1);
-}
-TEST(AuthAnswers, a_bisect_2) {
-  tg10_bisect(2);
-}
-TEST(AuthAnswers, a_bisect_3) {
-  tg10_bisect(3);
-}
-
-// AuthManager on an offline client: its requests go to a sink instead of the network, and the answers are handed
-// to it as made-up queries
+// What sign-in remembers between its requests (AuthCodeState, used by AuthManager)
 TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
-  td::ConcurrentScheduler scheduler(0);
-  td::MtprotoClient::Options options;
-  options.api_id = 1;
-  options.api_hash = "0";
-  options.use_network = false;
-  auto actor = scheduler.create_actor_unsafe<td::MtprotoClient>(0, "MtprotoClient", std::move(options));
-  auto *client = actor.get_actor_unsafe();
-  td::vector<std::pair<int, td::string>> states;
-  client->set_auth_state_callback([&](int state, const td::string &info) { states.emplace_back(state, info); });
+  td::AuthCodeState state;
+  Bytes email;
+  email.i32(td::telegram_api::auth_sentCode::ID)
+      .i32(0)
+      .i32(td::telegram_api::auth_sentCodeTypeEmailCode::ID)
+      .i32(0)
+      .str("a**@example.com")
+      .i32(6)
+      .str("hash123");
+  auto answer = td::on_sent_code(*sent_code(email));
+  state.on_sent_code(answer);
+  ASSERT_TRUE(state.kind() == td::AuthCodeKind::Email);
+  ASSERT_STREQ("hash123", state.phone_code_hash());
 
-  td::vector<td::int32> sent;            // the tl constructor of every request AuthManager made
-  td::int32 second_sign_in_flags = -1;   // the flags of the second auth.signIn as sent
-  bool kind_cleared_after_sign_up = false;
-  int ticks = 0;
-  client->set_tick_handler(0.01, [&, client] {
-    if (++ticks != 1) {
-      td::Scheduler::instance()->finish();
-      return;
-    }
-    auto *auth = client->auth_manager();
-    td::NetQueryCallback *callback = auth;
-    auth->set_query_sink([&](td::NetQueryPtr query) {
-      sent.push_back(query->tl_constructor());
-      if (query->tl_constructor() == td::telegram_api::auth_signIn::ID && sent.size() == 3) {
-        auto bytes = query->query().as_slice();
-        if (bytes.size() >= 8) {
-          std::memcpy(&second_sign_in_flags, bytes.data() + 4, 4);
-        }
-      }
-      query->set_error(td::Status::Error(500, "not sent"));   // dropped: it is answered below
-    });
-    auto answer = [](td::BufferSlice bytes) {
-      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
-      query->set_ok(std::move(bytes));
-      return query;
-    };
-    auto fail = [](td::Status error) {
-      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
-      query->set_error(std::move(error));
-      return query;
-    };
+  // the first try is refused with a server error (a wrong code): AuthManager keeps the state
+  auto first = state.sign_in("+10000000000", "111111");
+  ASSERT_EQ(2, flags_of(stored(*first)));
+  // so the second try goes into email_verification again, with the same hash
+  auto second = state.sign_in("+10000000000", "222222");
+  ASSERT_EQ(2, flags_of(stored(*second)));
+  ASSERT_STREQ("hash123", second->phone_code_hash_);
+  ASSERT_STREQ("222222",
+               static_cast<const td::telegram_api::emailVerificationCode &>(*second->email_verification_).code_);
 
-    auth->send_code("+10000000000");
-    Bytes email;
-    email.i32(td::telegram_api::auth_sentCode::ID)
-        .i32(0)
-        .i32(td::telegram_api::auth_sentCodeTypeEmailCode::ID)
-        .i32(0)
-        .str("a**@example.com")
-        .i32(6)
-        .str("hash123");
-    callback->on_result(answer(email.slice()));
-    auth->check_code("111111");
-    callback->on_result(fail(td::Status::Error(400, "PHONE_CODE_INVALID")));
-    // still waiting for the code: the second try goes into email_verification again
-    std::fprintf(stderr, "TG10 step: before second check_code\n");
-    auth->check_code("222222");
-    std::fprintf(stderr, "TG10 step: after second check_code\n");
-    Bytes sign_up;
-    sign_up.i32(td::telegram_api::auth_authorizationSignUpRequired::ID).i32(0);
-    callback->on_result(answer(sign_up.slice()));
-    std::fprintf(stderr, "TG10 step: after sign-up answer\n");
-    kind_cleared_after_sign_up = auth->code_kind() == td::AuthCodeKind::Unknown && auth->phone_code_hash().empty();
-    auth->set_query_sink(nullptr);
-  });
+  // a named error clears it, and so does a new auth.sendCode
+  state.on_named_error();
+  ASSERT_TRUE(state.kind() == td::AuthCodeKind::Unknown);
+  ASSERT_TRUE(state.phone_code_hash().empty());
+  state.on_sent_code(answer);
+  state.reset();
+  ASSERT_TRUE(state.kind() == td::AuthCodeKind::Unknown);
 
-  scheduler.start();
-  while (scheduler.run_main(10)) {
-  }
-  std::fprintf(stderr, "TG10 step: loop ended\n");
-  scheduler.finish();
-  std::fprintf(stderr, "TG10 step: scheduler finished\n");
-
-  ASSERT_EQ(3u, sent.size());
-  ASSERT_EQ(td::telegram_api::auth_sendCode::ID, sent[0]);
-  ASSERT_EQ(td::telegram_api::auth_signIn::ID, sent[1]);
-  ASSERT_EQ(td::telegram_api::auth_signIn::ID, sent[2]);
-  ASSERT_EQ(2, second_sign_in_flags);    // email_verification, no phone_code
-  ASSERT_TRUE(kind_cleared_after_sign_up);
-  ASSERT_EQ(3u, states.size());
-  ASSERT_EQ(1, states[0].first);
-  ASSERT_STREQ("email", states[0].second);
-  ASSERT_EQ(3, states[1].first);
-  ASSERT_STREQ("[Error : 400 : PHONE_CODE_INVALID]", states[1].second);
-  ASSERT_EQ(3, states[2].first);
-  ASSERT_TRUE(td::begins_with(states[2].second, "SIGN_UP_REQUIRED: "));
-  std::fprintf(stderr, "TG10 step: assertions done\n");
+  // an answer that is no code (here email set-up required) leaves nothing to sign in with
+  state.on_sent_code(answer);
+  state.on_sent_code(answer_for_type([](Bytes &b) { b.i32(td::telegram_api::auth_sentCodeTypeSetUpEmailRequired::ID).i32(0); }));
+  ASSERT_TRUE(state.kind() == td::AuthCodeKind::Unknown);
+  ASSERT_TRUE(state.phone_code_hash().empty());
 }

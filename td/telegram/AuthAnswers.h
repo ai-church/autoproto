@@ -77,6 +77,44 @@ Result<typename T::ReturnType> parse_auth_answer(const BufferSlice &answer, cons
   return std::move(result);
 }
 
+// What sign-in remembers between auth.sendCode and auth.signIn. auth.sendCode starts afresh; a code sent is kept
+// with its kind; a wrong code (a server error to auth.signIn) keeps it, so that the next try goes the same way;
+// one of the named errors (PAYMENT_REQUIRED, SIGN_UP_REQUIRED, EMAIL_SETUP_REQUIRED) clears it.
+class AuthCodeState {
+ public:
+  void reset() {
+    phone_code_hash_.clear();
+    kind_ = AuthCodeKind::Unknown;
+  }
+
+  void on_sent_code(const AuthAnswer &answer) {
+    if (answer.result != AuthAnswer::Result::WaitCode) {
+      return reset();
+    }
+    phone_code_hash_ = answer.phone_code_hash;
+    kind_ = answer.code_kind;
+  }
+
+  void on_named_error() {
+    reset();
+  }
+
+  telegram_api::object_ptr<telegram_api::auth_signIn> sign_in(const string &phone_number, const string &code) const {
+    return make_sign_in(phone_number, phone_code_hash_, code, kind_);
+  }
+
+  const string &phone_code_hash() const {
+    return phone_code_hash_;
+  }
+  AuthCodeKind kind() const {
+    return kind_;
+  }
+
+ private:
+  string phone_code_hash_;
+  AuthCodeKind kind_ = AuthCodeKind::Unknown;
+};
+
 // for logs: false for every auth.* request; they can carry a login code, a phone number or a code hash
 bool may_log_request_content(int32 function_id);
 
