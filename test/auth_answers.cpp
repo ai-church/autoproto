@@ -230,6 +230,10 @@ static void tg10_bisect(int steps) {
     }
     auto *auth = client->auth_manager();
     td::NetQueryCallback *callback = auth;
+    (void)callback;
+    if (steps == 0) {
+      return;   // no sign-in step at all
+    }
     auth->set_query_sink([](td::NetQueryPtr query) { query->set_error(td::Status::Error(500, "not sent")); });
     auth->send_code("+10000000000");
     if (steps >= 2) {
@@ -261,6 +265,9 @@ static void tg10_bisect(int steps) {
   std::fprintf(stderr, "TG10 bisect %d: finished\n", steps);
 }
 
+TEST(AuthAnswers, a_bisect_0) {
+  tg10_bisect(0);
+}
 TEST(AuthAnswers, a_bisect_1) {
   tg10_bisect(1);
 }
