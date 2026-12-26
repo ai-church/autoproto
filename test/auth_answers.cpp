@@ -24,6 +24,7 @@
 #include "td/utils/Storer.h"
 #include "td/utils/tests.h"
 
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -268,10 +269,13 @@ TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
     auth->check_code("111111");
     callback->on_result(fail(td::Status::Error(400, "PHONE_CODE_INVALID")));
     // still waiting for the code: the second try goes into email_verification again
+    std::fprintf(stderr, "TG10 step: before second check_code\n");
     auth->check_code("222222");
+    std::fprintf(stderr, "TG10 step: after second check_code\n");
     Bytes sign_up;
     sign_up.i32(td::telegram_api::auth_authorizationSignUpRequired::ID).i32(0);
     callback->on_result(answer(sign_up.slice()));
+    std::fprintf(stderr, "TG10 step: after sign-up answer\n");
     kind_cleared_after_sign_up = auth->code_kind() == td::AuthCodeKind::Unknown && auth->phone_code_hash().empty();
     auth->set_query_sink(nullptr);
   });
@@ -279,7 +283,9 @@ TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
   scheduler.start();
   while (scheduler.run_main(10)) {
   }
+  std::fprintf(stderr, "TG10 step: loop ended\n");
   scheduler.finish();
+  std::fprintf(stderr, "TG10 step: scheduler finished\n");
 
   ASSERT_EQ(3u, sent.size());
   ASSERT_EQ(td::telegram_api::auth_sendCode::ID, sent[0]);
@@ -294,4 +300,5 @@ TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
   ASSERT_STREQ("[Error : 400 : PHONE_CODE_INVALID]", states[1].second);
   ASSERT_EQ(3, states[2].first);
   ASSERT_TRUE(td::begins_with(states[2].second, "SIGN_UP_REQUIRED: "));
+  std::fprintf(stderr, "TG10 step: assertions done\n");
 }
