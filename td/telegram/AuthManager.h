@@ -53,6 +53,11 @@ class AuthManager final : public NetActor {
     return code_kind_;
   }
 
+  // for offline tests: the requests go to sink instead of the network, and the test answers them by on_result
+  void set_query_sink(std::function<void(NetQueryPtr)> sink) {
+    query_sink_ = std::move(sink);
+  }
+
   // Auth state callback
   // LoggedOut: the authorization was valid and is lost; info is the reason
   enum class AuthState { WaitPhoneNumber, WaitCode, Ok, Error, WaitPassword, LoggedOut };
@@ -91,11 +96,13 @@ class AuthManager final : public NetActor {
   uint64 net_query_id_ = 0;
   NetQueryType net_query_type_ = NetQueryType::None;
   AuthStateCallback auth_state_callback_;
+  std::function<void(NetQueryPtr)> query_sink_;
 
   void on_result(NetQueryPtr net_query) final;
   void start_up() final;
   void tear_down() final;
   void timeout_expired() final;
+  void send_query(NetQueryPtr query);
   void notify_state(AuthState state, const string &info = {});
   void on_authorization_answer(Result<telegram_api::object_ptr<telegram_api::auth_Authorization>> r_authorization,
                                State state_on_error);

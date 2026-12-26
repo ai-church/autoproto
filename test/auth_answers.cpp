@@ -210,7 +210,8 @@ TEST(AuthAnswers, cut_off_answer_is_an_error) {
   ASSERT_STREQ("Can't parse the answer to auth.signIn", r.error().message());
 }
 
-// AuthManager on an offline client: the answers are handed to it as made-up queries
+// AuthManager on an offline client: its requests go to a sink instead of the network, and the answers are handed
+// to it as made-up queries
 TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
   td::ConcurrentScheduler scheduler(0);
   td::MtprotoClient::Options options;
@@ -222,17 +223,9 @@ TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
   td::vector<std::pair<int, td::string>> states;
   client->set_auth_state_callback([&](int state, const td::string &info) { states.emplace_back(state, info); });
 
-  auto answer = [](td::BufferSlice bytes) {
-    auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
-    query->set_ok(std::move(bytes));
-    return query;
-  };
-  auto fail = [](td::Status error) {
-    auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
-    query->set_error(std::move(error));
-    return query;
-  };
-  bool second_try_is_email = false, kind_cleared_after_sign_up = false;
+  td::vector<td::int32> sent;            // the tl constructor of every request AuthManager made
+  td::int32 second_sign_in_flags = -1;   // the flags of the second auth.signIn as sent
+  bool kind_cleared_after_sign_up = false;
   int ticks = 0;
   client->set_tick_handler(0.01, [&, client] {
     if (++ticks != 1) {
@@ -241,6 +234,27 @@ TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
     }
     auto *auth = client->auth_manager();
     td::NetQueryCallback *callback = auth;
+    auth->set_query_sink([&](td::NetQueryPtr query) {
+      sent.push_back(query->tl_constructor());
+      if (query->tl_constructor() == td::telegram_api::auth_signIn::ID && sent.size() == 3) {
+        auto bytes = query->query().as_slice();
+        if (bytes.size() >= 8) {
+          std::memcpy(&second_sign_in_flags, bytes.data() + 4, 4);
+        }
+      }
+      query->set_error(td::Status::Error(500, "not sent"));   // dropped: it is answered below
+    });
+    auto answer = [](td::BufferSlice bytes) {
+      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
+      query->set_ok(std::move(bytes));
+      return query;
+    };
+    auto fail = [](td::Status error) {
+      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
+      query->set_error(std::move(error));
+      return query;
+    };
+
     auth->send_code("+10000000000");
     Bytes email;
     email.i32(td::telegram_api::auth_sentCode::ID)
@@ -253,15 +267,13 @@ TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
     callback->on_result(answer(email.slice()));
     auth->check_code("111111");
     callback->on_result(fail(td::Status::Error(400, "PHONE_CODE_INVALID")));
-    // still waiting for the code, and the second try goes into email_verification again
-    auto second = auth->sign_in_request("222222");
-    second_try_is_email = second->phone_code_.empty() && second->email_verification_ != nullptr &&
-                          auth->code_kind() == td::AuthCodeKind::Email;
+    // still waiting for the code: the second try goes into email_verification again
     auth->check_code("222222");
     Bytes sign_up;
     sign_up.i32(td::telegram_api::auth_authorizationSignUpRequired::ID).i32(0);
     callback->on_result(answer(sign_up.slice()));
     kind_cleared_after_sign_up = auth->code_kind() == td::AuthCodeKind::Unknown && auth->phone_code_hash().empty();
+    auth->set_query_sink(nullptr);
   });
 
   scheduler.start();
@@ -269,7 +281,11 @@ TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
   }
   scheduler.finish();
 
-  ASSERT_TRUE(second_try_is_email);
+  ASSERT_EQ(3u, sent.size());
+  ASSERT_EQ(td::telegram_api::auth_sendCode::ID, sent[0]);
+  ASSERT_EQ(td::telegram_api::auth_signIn::ID, sent[1]);
+  ASSERT_EQ(td::telegram_api::auth_signIn::ID, sent[2]);
+  ASSERT_EQ(2, second_sign_in_flags);    // email_verification, no phone_code
   ASSERT_TRUE(kind_cleared_after_sign_up);
   ASSERT_EQ(3u, states.size());
   ASSERT_EQ(1, states[0].first);
