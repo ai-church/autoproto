@@ -179,6 +179,16 @@ void send(td::telegram_api::object_ptr<T> function,
           std::function<void(td::Result<typename T::ReturnType>)> callback);
 ```
 
+An answer that does not parse (for example when Telegram's schema is ahead
+of ours) gives the callback the parser's error, code 500, and one line at
+ERROR: the request's name, the answer's size, its first constructor and the
+parser's error, e.g. `Can't parse the answer to updates.getChannelDifference:
+28 bytes, constructor 0x0badc0de: Unknown constructor found 0x0badc0de at
+byte 4`. No byte of the answer goes to the log, and neither do the request's
+fields. The same holds for an update that does not parse and for a string
+that is not UTF-8 (logged by its size at WARNING). The `raw_mtproto`
+verbosity, which dumps every packet, is the exception.
+
 ### Auth states
 
 | State | Name            | Meaning                                    |

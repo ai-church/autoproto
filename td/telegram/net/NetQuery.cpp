@@ -128,7 +128,9 @@ void NetQuery::set_error(Status status, string source) {
   }
 
   if (begins_with(status.message(), "INPUT_METHOD_INVALID")) {
-    LOG(ERROR) << "Receive INPUT_METHOD_INVALID for query " << format::as_hex_dump<4>(query_.as_slice());
+    // autoproto: the request's constructor and size, not a dump of it, which can hold a name or a text
+    LOG(ERROR) << "Receive INPUT_METHOD_INVALID for query " << format::as_hex(tl_constructor()) << " of "
+               << query_.size() << " bytes";
   }
   if (status.message() == "BOT_METHOD_INVALID") {
     auto id = tl_constructor();

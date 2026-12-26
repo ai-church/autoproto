@@ -473,6 +473,7 @@ target_link_libraries(tdcore PUBLIC tdapi tdnet tdactor tdutils PRIVATE tdmtprot
 add_library(mtproto STATIC
   mtproto/Client.cpp
   mtproto/Client.h
+  mtproto/Answer.h
 )
 target_include_directories(mtproto PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 target_link_libraries(mtproto PUBLIC tdcore)

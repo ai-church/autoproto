@@ -13,6 +13,7 @@
 #include "td/actor/actor.h"
 #include "td/actor/SignalSlot.h"
 
+#include "td/utils/as.h"
 #include "td/utils/buffer.h"
 #include "td/utils/common.h"
 #include "td/utils/format.h"
@@ -344,7 +345,10 @@ Result<typename T::ReturnType> fetch_result(const BufferSlice &message) {
 
   const char *error = parser.get_error();
   if (error != nullptr) {
-    LOG(ERROR) << "Can't parse: " << format::as_hex_dump<4>(message.as_slice());
+    // autoproto: the answer's size and first constructor, not a dump of it, which can hold messages
+    int32 constructor = message.size() >= 4 ? as<int32>(message.as_slice().begin()) : 0;
+    LOG(ERROR) << "Can't parse: " << message.size() << " bytes, constructor " << format::as_hex(constructor) << ": "
+               << error << " at byte " << parser.get_error_pos();
     return Status::Error(500, Slice(error));
   }
 

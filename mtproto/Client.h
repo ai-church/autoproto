@@ -32,6 +32,8 @@
 //
 #pragma once
 
+#include "mtproto/Answer.h"
+
 #include "td/telegram/net/NetQuery.h"
 #include "td/telegram/telegram_api.h"
 
@@ -106,24 +108,17 @@ class Client {
   // After run() has returned it is empty.
   string export_session();
 
-  // Send a typed MTProto request; callback receives the parsed response
+  // Send a typed MTProto request; callback receives the parsed response. An answer that does not parse gives
+  // the parser's error and is logged as one line without its content (mtproto/Answer.h). The request is kept
+  // until its answer, for its name in that line.
   template <class T>
   void send(td::telegram_api::object_ptr<T> function,
             std::function<void(td::Result<typename T::ReturnType>)> callback) {
-    send_raw(*function,
-             td::PromiseCreator::lambda([cb = std::move(callback)](td::Result<td::BufferSlice> r_buffer) mutable {
-               if (r_buffer.is_error()) {
-                 cb(r_buffer.move_as_error());
-                 return;
-               }
-               auto buffer = r_buffer.move_as_ok();
-               auto r_result = td::fetch_result<T>(buffer);
-               if (r_result.is_error()) {
-                 cb(r_result.move_as_error());
-               } else {
-                 cb(r_result.move_as_ok());
-               }
-             }));
+    const T &request = *function;
+    send_raw(request, td::PromiseCreator::lambda([function = std::move(function), cb = std::move(callback)](
+                                                     td::Result<td::BufferSlice> r_buffer) mutable {
+      cb(answer_to(*function, std::move(r_buffer)));
+    }));
   }
 
   // Run the event loop (blocks until stop() is called)
