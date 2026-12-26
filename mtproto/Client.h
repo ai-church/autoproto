@@ -16,6 +16,12 @@
 //   client->on_update([](auto update) { /* handle updates */ });
 //   client->run();
 //
+// Usage (QR code):
+//   client->auth_with_qr();
+//   client->on_auth_state([&](int state, auto info) {
+//     if (state == 6) { /* WaitQrCode */ show_qr_code(info); }  // info: tg://login?token=...
+//   });
+//
 // Session persistence: set Options::session_data to previously exported binary.
 // After auth, call export_session() from a callback or a tick to get the current
 // session for saving. After run() returns, export_session() gives an empty string.
@@ -73,6 +79,11 @@ class Client {
   // Authenticate with a phone number (requires code submission)
   void auth_with_phone(string phone_number);
 
+  // Authenticate by a QR code scanned in an official app where the account is signed in (no code to type).
+  // The auth state 6 (WaitQrCode) gives the link to show as a QR code, and again with each new token;
+  // a 2FA password is asked for with state 4, as for phone auth. Call before run().
+  void auth_with_qr();
+
   // Submit verification code (thread-safe, call from auth state callback)
   void submit_auth_code(string code);
 
@@ -83,7 +94,8 @@ class Client {
   void on_update(std::function<void(tl_object_ptr<td::telegram_api::Updates>)> handler);
 
   // Auth state callback: state 0=WaitPhone, 1=WaitCode, 2=Ok, 3=Error, 4=WaitPassword,
-  // 5=LoggedOut (the authorization was valid and is lost; info is the reason; sign in anew)
+  // 5=LoggedOut (the authorization was valid and is lost; info is the reason; sign in anew),
+  // 6=WaitQrCode (info is the link tg://login?token=... to show as a QR code; it is a secret, do not log it)
   void on_auth_state(std::function<void(int state, const string &info)> handler);
 
   // Call handler every interval_seconds on the client's thread, from run() until it ends,

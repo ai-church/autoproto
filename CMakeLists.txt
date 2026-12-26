@@ -318,6 +318,7 @@ set(TDLIB_SOURCE
   td/telegram/Global.cpp
   td/telegram/JsonValue.cpp
   td/telegram/MtprotoClient.cpp
+  td/telegram/QrLogin.cpp
   td/telegram/SequenceDispatcher.cpp
   td/telegram/logevent/LogEvent.cpp
   td/telegram/logevent/LogEventHelper.cpp
@@ -355,6 +356,7 @@ set(TDLIB_SOURCE
   td/telegram/JsonValue.h
   td/telegram/LanguagePackManager.h
   td/telegram/MtprotoClient.h
+  td/telegram/QrLogin.h
   td/telegram/SequenceDispatcher.h
   td/telegram/StateManager.h
   td/telegram/TdDb.h

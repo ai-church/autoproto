@@ -77,7 +77,8 @@ The public API is a single class — `mtproto::Client` — declared in
   `getState` → `getDifference` and delivering results through the normal
   update handler.
 - **`AuthManager`** — handles `auth.importBotAuthorization` (bots) and
-  `auth.sendCode` / `auth.signIn` / `auth.checkPassword` (phone auth).
+  `auth.sendCode` / `auth.signIn` / `auth.checkPassword` (phone auth), and
+  `auth.exportLoginToken` / `auth.importLoginToken` (QR code auth).
 
 ## Dependencies
 
@@ -155,6 +156,7 @@ struct Options {
 | `static std::unique_ptr<Client> create(Options)` | Create a client instance                          |
 | `void auth_with_bot_token(string)`               | Authenticate as a bot                             |
 | `void auth_with_phone(string)`                   | Start phone authentication flow                   |
+| `void auth_with_qr()`                            | Start QR code authentication (no code to type)    |
 | `void submit_auth_code(string)`                  | Submit the verification code (thread-safe)        |
 | `void submit_password(string)`                   | Submit the 2FA password (thread-safe)             |
 | `void on_update(handler)`                        | Set callback for incoming `telegram_api::Updates` |
@@ -187,6 +189,7 @@ void send(td::telegram_api::object_ptr<T> function,
 | 3     | Error           | Failed — `info` contains the error message; sign-in answers that need a person start with a name and `:` (below) |
 | 4     | WaitPassword    | 2FA password required                      |
 | 5     | LoggedOut       | Authorization was valid and is lost — `info` gives the reason; sign in anew |
+| 6     | WaitQrCode      | QR code auth: `info` is the link `tg://login?token=…` to show as a QR code; sent again with a new link each time the token is renewed |
 
 Every code goes in through `submit_auth_code`; autoproto remembers its kind and
 sends an `email` code as `email_verification`, every other one as
@@ -224,6 +227,35 @@ State 2 (Ok) comes only with an authorization. `auth.*` requests are logged
 by their name only (the generated text hides codes and passwords, but not the
 phone number, the code hash or an email code), and an answer to them that
 cannot be parsed is logged by its size and first constructor, not dumped.
+
+### Sign-in by QR code
+
+`auth_with_qr()` signs in without a code to type: the person scans the QR
+code in an official Telegram app where the account is already signed in
+(Settings → Devices → Link Desktop Device). The logic is TDLib's:
+
+- State 6 (WaitQrCode) gives the link `tg://login?token=<base64url>`
+  (no padding). Show it as a QR code. Each token lives about 30 s; a new one
+  is exported when it expires and at once when Telegram sends
+  `updateLoginToken` (the code was scanned), and state 6 comes again with the
+  new link. `updateLoginToken` reaches the sign-in also when no update
+  handler is set; before authorization it is not passed to the handler.
+- If the account lives in another data centre (`auth.loginTokenMigrateTo`),
+  the token is imported there and that data centre becomes the main one, so
+  an exported session holds it and its key.
+- With 2FA, state 4 (WaitPassword) follows, as for phone auth; the password
+  goes to the data centre that has the sign-in.
+- An error to the first export ends the sign-in with state 3 and a name:
+  the server's error name (e.g. `API_ID_INVALID: …`), `FLOOD_WAIT: …`
+  (with the seconds to wait), `UNEXPECTED_ANSWER: …` or `QR_LOGIN_FAILED: …`.
+  Later errors are retried after 1, 2, 4 … 60 s (a flood wait in full), as
+  TDLib does; the last link stays shown meanwhile.
+- The token is a secret while it lives: neither it nor the link goes to the
+  log, at any verbosity of autoproto's own logs. Do not log `info` of state 6
+  yourself. (The `raw_mtproto` verbosity, which dumps every packet, is the
+  exception, as it is for phone numbers and codes.)
+
+Accepting someone else's QR code (`auth.acceptLoginToken`) is not part of it.
 
 ### Threads
 
@@ -302,6 +334,27 @@ client->on_auth_state([&](int state, const td::string &info) {
     client->submit_password(std::move(pw));
   } else if (state == 2) {
     std::cout << "Authorized" << std::endl;
+  } else if (state == 3) {
+    std::cerr << "Error: " << info << std::endl;
+  }
+});
+
+client->run();
+```
+
+### QR code authentication
+
+```cpp
+auto client = mtproto::Client::create(opts);
+client->auth_with_qr();
+
+client->on_auth_state([&](int state, const td::string &info) {
+  if (state == 6) {  // WaitQrCode: a new link each time the token is renewed
+    show_qr_code(info);  // tg://login?token=...; e.g. qrencode -t ansiutf8
+  } else if (state == 4) {  // WaitPassword
+    client->submit_password(read_password());
+  } else if (state == 2) {
+    save(client->export_session());
   } else if (state == 3) {
     std::cerr << "Error: " << info << std::endl;
   }

@@ -7,6 +7,7 @@ set(TD_TEST_SOURCE
   ${CMAKE_CURRENT_SOURCE_DIR}/mtproto.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/mtproto_client.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/auth_answers.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/qr_login.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/net_query_verifier.cpp
 
   ${CMAKE_CURRENT_SOURCE_DIR}/data.cpp

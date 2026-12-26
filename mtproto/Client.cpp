@@ -26,6 +26,7 @@ struct Client::Impl {
   std::function<void()> tick_handler;
   string bot_token;
   string phone_number;
+  bool qr_login = false;
   string session_data;
 
   td::unique_ptr<td::ConcurrentScheduler> scheduler;
@@ -70,6 +71,10 @@ void Client::auth_with_phone(string phone_number) {
   impl_->phone_number = std::move(phone_number);
 }
 
+void Client::auth_with_qr() {
+  impl_->qr_login = true;
+}
+
 void Client::submit_auth_code(string code) {
   std::lock_guard<std::mutex> lock(impl_->pending_mutex);
   impl_->pending_code = std::move(code);
@@ -103,6 +108,7 @@ void Client::run() {
   auto opts = impl_->actor_options;
   opts.bot_token = std::move(impl_->bot_token);
   opts.phone_number = std::move(impl_->phone_number);
+  opts.qr_login = impl_->qr_login;
   opts.session_data = std::move(impl_->session_data);
 
   auto actor = impl_->scheduler->create_actor_unsafe<td::MtprotoClient>(0, "MtprotoClient", std::move(opts));

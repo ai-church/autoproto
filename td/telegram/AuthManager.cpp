@@ -9,6 +9,7 @@
 #include "td/telegram/AuthManager.h"
 
 #include "td/telegram/Global.h"
+#include "td/telegram/net/DcId.h"
 #include "td/telegram/net/NetQueryDispatcher.h"
 #include "td/telegram/telegram_api.h"
 
@@ -84,6 +85,84 @@ void AuthManager::check_password(string password) {
   G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }
 
+void AuthManager::request_qr_code() {
+  if (state_ != State::None && state_ != State::WaitPhoneNumber) {
+    LOG(ERROR) << "QR code sign-in asked for in state " << static_cast<int32>(state_);
+    return notify_state(AuthState::Error, "QR_LOGIN_UNEXPECTED: sign-in by QR code asked for when it cannot start");
+  }
+  do_qr_step(qr_login_.start());
+}
+
+void AuthManager::on_update_login_token() {
+  if (!qr_login_.is_active()) {
+    LOG(INFO) << "Ignore updateLoginToken: no QR code sign-in";
+    return;
+  }
+  LOG(INFO) << "updateLoginToken: the QR code was scanned";
+  do_qr_step(qr_login_.on_update_login_token());
+}
+
+// Carries out a step of the QR code sign-in. Neither the token nor the link goes to the log.
+void AuthManager::do_qr_step(QrStep step) {
+  switch (step.action) {
+    case QrStep::Action::None:
+      return;
+    case QrStep::Action::Export: {
+      cancel_timeout();
+      net_query_type_ = NetQueryType::ExportLoginToken;
+      auto query = G()->net_query_creator().create_unauth(
+          telegram_api::auth_exportLoginToken(api_id_, api_hash_, std::vector<int64>()));
+      net_query_id_ = query->id();
+      G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
+      return;
+    }
+    case QrStep::Action::Import: {
+      cancel_timeout();
+      net_query_type_ = NetQueryType::ImportLoginToken;
+      auto query = G()->net_query_creator().create_unauth(
+          telegram_api::auth_importLoginToken(BufferSlice(step.token)), DcId::internal(step.dc_id));
+      net_query_id_ = query->id();
+      G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
+      return;
+    }
+    case QrStep::Action::ShowLink:
+      state_ = State::WaitQrCode;
+      set_timeout_in(step.renew_in);
+      notify_state(AuthState::WaitQrCode, step.link);
+      return;
+    case QrStep::Action::Wait:
+      LOG(WARNING) << "QR code sign-in: exporting a new token in " << step.renew_in << " s";
+      set_timeout_in(step.renew_in);
+      return;
+    case QrStep::Action::WaitPassword:
+      cancel_timeout();
+      if (step.dc_id != 0) {
+        // account.getPassword and auth.checkPassword go to the main data centre
+        G()->net_query_dispatcher().set_main_dc_id(step.dc_id);
+      }
+      LOG(INFO) << "2FA password required";
+      state_ = State::WaitPassword;
+      notify_state(AuthState::WaitPassword);
+      return;
+    case QrStep::Action::Ok:
+      cancel_timeout();
+      if (step.dc_id != 0) {
+        // before Ok, so that a session exported in the callback has it
+        G()->net_query_dispatcher().set_main_dc_id(step.dc_id);
+      }
+      LOG(INFO) << "Authorized by QR code";
+      state_ = State::Ok;
+      notify_state(AuthState::Ok);
+      return;
+    case QrStep::Action::Error:
+      cancel_timeout();
+      LOG(WARNING) << "QR code sign-in: " << step.info;
+      state_ = State::WaitPhoneNumber;
+      notify_state(AuthState::Error, step.info);
+      return;
+  }
+}
+
 void AuthManager::set_authorized() {
   state_ = State::Ok;
   notify_state(AuthState::Ok);
@@ -94,6 +173,27 @@ void AuthManager::on_closing(bool destroy_flag) {
 }
 
 void AuthManager::on_result(NetQueryPtr net_query) {
+  if (net_query_type_ == NetQueryType::ExportLoginToken || net_query_type_ == NetQueryType::ImportLoginToken) {
+    if (net_query->id() != net_query_id_) {
+      LOG(INFO) << "Ignore the answer to an earlier query " << net_query->id();
+      return;
+    }
+    net_query_type_ = NetQueryType::None;
+    net_query_id_ = 0;
+    if (was_authorized()) {
+      LOG(INFO) << "Ignore the answer to a QR code sign-in: authorized already";
+      return;
+    }
+    Result<BufferSlice> answer;
+    if (net_query->is_error()) {
+      // the error holds no token
+      LOG(INFO) << "QR code sign-in: " << net_query->error();
+      answer = net_query->move_as_error();
+    } else {
+      answer = net_query->move_as_ok();
+    }
+    return do_qr_step(qr_login_.on_answer(std::move(answer), G()->server_time()));
+  }
   if (net_query_type_ == NetQueryType::BotAuthentication) {
     if (net_query->is_error()) {
       auto error_msg = net_query->error().message().str();
@@ -390,6 +490,9 @@ void AuthManager::start_up() {
 }
 
 void AuthManager::timeout_expired() {
+  if (qr_login_.is_active() && !was_authorized()) {
+    return do_qr_step(qr_login_.on_timeout());
+  }
   if (!bot_token_.empty()) {
     LOG(INFO) << "Retrying bot auth after flood wait";
     check_bot_token(0, bot_token_);

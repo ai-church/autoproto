@@ -61,6 +61,7 @@ class MtprotoClient final : public Actor {
     string language_code = "en";
     string bot_token;     // if non-empty, authenticate as bot on start
     string phone_number;  // if non-empty, start phone auth on start
+    bool qr_login = false;  // if true and neither of the two above is set, start QR code auth on start
     string session_data;  // if non-empty, raw binary session data to restore
     bool sync_on_updates_too_long = true;  // on updatesTooLong, run updates.getState and updates.getDifference
     bool use_network = true;               // false: never connect (for offline tests)
