@@ -9,6 +9,7 @@
 #pragma once
 
 #include "td/telegram/net/NetActor.h"
+#include "td/telegram/AuthAnswers.h"
 #include "td/telegram/net/NetQuery.h"
 
 #include "td/actor/actor.h"
@@ -43,7 +44,7 @@ class AuthManager final : public NetActor {
   void set_authorized();
 
   const string &phone_code_hash() const {
-    return phone_code_hash_;
+    return code_state_.phone_code_hash();
   }
 
   // Auth state callback
@@ -76,7 +77,7 @@ class AuthManager final : public NetActor {
   string api_hash_;
   string bot_token_;
   string phone_number_;
-  string phone_code_hash_;
+  AuthCodeState code_state_;
   string pending_password_;
   bool is_bot_ = false;
   uint64 query_id_ = 0;
@@ -89,6 +90,8 @@ class AuthManager final : public NetActor {
   void tear_down() final;
   void timeout_expired() final;
   void notify_state(AuthState state, const string &info = {});
+  void on_authorization_answer(Result<telegram_api::object_ptr<telegram_api::auth_Authorization>> r_authorization,
+                               State state_on_error);
 };
 
 }  // namespace td

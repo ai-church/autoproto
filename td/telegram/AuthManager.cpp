@@ -58,6 +58,7 @@ void AuthManager::check_bot_token(uint64 query_id, string bot_token) {
 
 void AuthManager::send_code(string phone_number) {
   phone_number_ = std::move(phone_number);
+  code_state_.reset();
   net_query_type_ = NetQueryType::SendCode;
   auto settings = telegram_api::make_object<telegram_api::codeSettings>(
       0, false, false, false, false, false, false, std::vector<td::BufferSlice>{}, string(), false);
@@ -69,8 +70,8 @@ void AuthManager::send_code(string phone_number) {
 
 void AuthManager::check_code(string code) {
   net_query_type_ = NetQueryType::SignIn;
-  auto query = G()->net_query_creator().create_unauth(telegram_api::auth_signIn(
-      0, phone_number_, phone_code_hash_, std::move(code), nullptr));
+  // an email code goes into email_verification, every other kind into phone_code
+  auto query = G()->net_query_creator().create_unauth(*code_state_.sign_in(phone_number_, code));
   net_query_id_ = query->id();
   G()->net_query_dispatcher().dispatch_with_callback(std::move(query), actor_shared(this));
 }
@@ -113,10 +114,9 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       state_ = State::WaitPhoneNumber;
       notify_state(AuthState::Error, PSTRING() << net_query->error());
     } else {
-      auto status = net_query->move_as_ok();
-      LOG(INFO) << "Bot auth succeeded";
-      state_ = State::Ok;
-      notify_state(AuthState::Ok);
+      auto buffer = net_query->move_as_ok();
+      on_authorization_answer(parse_auth_answer<telegram_api::auth_importBotAuthorization>(buffer, "auth.importBotAuthorization"),
+                              State::WaitPhoneNumber);
     }
     net_query_type_ = NetQueryType::None;
   } else if (net_query_type_ == NetQueryType::SendCode) {
@@ -125,22 +125,31 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       notify_state(AuthState::Error, PSTRING() << net_query->error());
     } else {
       auto buffer = net_query->move_as_ok();
-      auto r_sent_code = fetch_result<telegram_api::auth_sendCode>(buffer);
+      auto r_sent_code = parse_auth_answer<telegram_api::auth_sendCode>(buffer, "auth.sendCode");
       if (r_sent_code.is_error()) {
         LOG(ERROR) << "Failed to parse auth.sentCode: " << r_sent_code.error();
         notify_state(AuthState::Error, PSTRING() << r_sent_code.error());
       } else {
         auto sent_code = r_sent_code.move_as_ok();
-        if (sent_code->get_id() == telegram_api::auth_sentCode::ID) {
-          auto *sc = static_cast<telegram_api::auth_sentCode *>(sent_code.get());
-          phone_code_hash_ = std::move(sc->phone_code_hash_);
-          state_ = State::WaitCode;
-          LOG(INFO) << "Code sent, waiting for user input";
-          notify_state(AuthState::WaitCode);
-        } else {
-          LOG(INFO) << "auth_sentCodeSuccess — already authorized";
-          state_ = State::Ok;
-          notify_state(AuthState::Ok);
+        auto answer = on_sent_code(*sent_code);
+        code_state_.on_sent_code(answer);
+        switch (answer.result) {
+          case AuthAnswer::Result::WaitCode:
+            state_ = State::WaitCode;
+            // the kind only: no code, phone number or email pattern goes to the log
+            LOG(INFO) << "Code sent (" << answer.info << "), waiting for it";
+            notify_state(AuthState::WaitCode, answer.info);
+            break;
+          case AuthAnswer::Result::Ok:
+            LOG(INFO) << "auth.sentCodeSuccess: authorized";
+            state_ = State::Ok;
+            notify_state(AuthState::Ok);
+            break;
+          case AuthAnswer::Result::Error:
+            LOG(WARNING) << "send_code: " << answer.info;
+            state_ = State::WaitPhoneNumber;
+            notify_state(AuthState::Error, answer.info);
+            break;
         }
       }
     }
@@ -158,10 +167,8 @@ void AuthManager::on_result(NetQueryPtr net_query) {
         notify_state(AuthState::Error, PSTRING() << net_query->error());
       }
     } else {
-      auto status = net_query->move_as_ok();
-      LOG(INFO) << "User auth succeeded";
-      state_ = State::Ok;
-      notify_state(AuthState::Ok);
+      auto buffer = net_query->move_as_ok();
+      on_authorization_answer(parse_auth_answer<telegram_api::auth_signIn>(buffer, "auth.signIn"), State::WaitCode);
     }
     net_query_type_ = NetQueryType::None;
   } else if (net_query_type_ == NetQueryType::GetPassword) {
@@ -172,7 +179,7 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       return;
     }
     auto buffer = net_query->move_as_ok();
-    auto r_password = fetch_result<telegram_api::account_getPassword>(buffer);
+    auto r_password = parse_auth_answer<telegram_api::account_getPassword>(buffer, "account.getPassword");
     if (r_password.is_error()) {
       LOG(ERROR) << "Failed to parse account.password: " << r_password.error();
       notify_state(AuthState::Error, PSTRING() << r_password.error());
@@ -341,13 +348,33 @@ void AuthManager::on_result(NetQueryPtr net_query) {
       state_ = State::WaitPassword;
       notify_state(AuthState::Error, PSTRING() << net_query->error());
     } else {
-      auto status = net_query->move_as_ok();
-      LOG(INFO) << "Password auth succeeded";
-      state_ = State::Ok;
-      notify_state(AuthState::Ok);
+      auto buffer = net_query->move_as_ok();
+      on_authorization_answer(parse_auth_answer<telegram_api::auth_checkPassword>(buffer, "auth.checkPassword"),
+                              State::WaitPassword);
     }
     net_query_type_ = NetQueryType::None;
   }
+}
+
+void AuthManager::on_authorization_answer(Result<telegram_api::object_ptr<telegram_api::auth_Authorization>> r_authorization,
+                                          State state_on_error) {
+  if (r_authorization.is_error()) {
+    LOG(ERROR) << "Failed to parse auth.Authorization: " << r_authorization.error();
+    state_ = state_on_error;
+    notify_state(AuthState::Error, PSTRING() << r_authorization.error());
+    return;
+  }
+  auto answer = on_authorization(*r_authorization.ok());
+  if (answer.result == AuthAnswer::Result::Ok) {
+    LOG(INFO) << "Authorized";
+    state_ = State::Ok;
+    notify_state(AuthState::Ok);
+    return;
+  }
+  LOG(WARNING) << "Sign-in: " << answer.info;
+  state_ = State::WaitPhoneNumber;
+  code_state_.on_named_error();
+  notify_state(AuthState::Error, answer.info);
 }
 
 void AuthManager::notify_state(AuthState auth_state, const string &info) {

@@ -311,6 +311,7 @@ set(TD_MTPROTO_SOURCE
 )
 
 set(TDLIB_SOURCE
+  td/telegram/AuthAnswers.cpp
   td/telegram/AuthManager.cpp
   td/telegram/ConfigManager.cpp
   td/telegram/DhCache.cpp
@@ -341,6 +342,7 @@ set(TDLIB_SOURCE
   td/telegram/net/SessionMultiProxy.cpp
   td/telegram/net/SessionProxy.cpp
 
+  td/telegram/AuthAnswers.h
   td/telegram/AuthManager.h
   td/telegram/ChainId.h
   td/telegram/ConfigManager.h
