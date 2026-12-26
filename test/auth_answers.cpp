@@ -211,6 +211,66 @@ TEST(AuthAnswers, cut_off_answer_is_an_error) {
   ASSERT_STREQ("Can't parse the answer to auth.signIn", r.error().message());
 }
 
+// TEMPORARY: three shorter runs before the full one, to find which step makes scheduler.finish() crash in CI
+static void tg10_bisect(int steps) {
+  std::fprintf(stderr, "TG10 bisect %d: start\n", steps);
+  td::ConcurrentScheduler scheduler(0);
+  td::MtprotoClient::Options options;
+  options.api_id = 1;
+  options.api_hash = "0";
+  options.use_network = false;
+  auto actor = scheduler.create_actor_unsafe<td::MtprotoClient>(0, "MtprotoClient", std::move(options));
+  auto *client = actor.get_actor_unsafe();
+  client->set_auth_state_callback([](int, const td::string &) {});
+  int ticks = 0;
+  client->set_tick_handler(0.01, [&, client, steps] {
+    if (++ticks != 1) {
+      td::Scheduler::instance()->finish();
+      return;
+    }
+    auto *auth = client->auth_manager();
+    td::NetQueryCallback *callback = auth;
+    auth->set_query_sink([](td::NetQueryPtr query) { query->set_error(td::Status::Error(500, "not sent")); });
+    auth->send_code("+10000000000");
+    if (steps >= 2) {
+      Bytes email;
+      email.i32(td::telegram_api::auth_sentCode::ID)
+          .i32(0)
+          .i32(td::telegram_api::auth_sentCodeTypeEmailCode::ID)
+          .i32(0)
+          .str("a**@example.com")
+          .i32(6)
+          .str("hash123");
+      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
+      query->set_ok(email.slice());
+      callback->on_result(std::move(query));
+    }
+    if (steps >= 3) {
+      auth->check_code("111111");
+      auto query = td::G()->net_query_creator().create_unauth(td::telegram_api::help_getConfig());
+      query->set_error(td::Status::Error(400, "PHONE_CODE_INVALID"));
+      callback->on_result(std::move(query));
+    }
+    auth->set_query_sink(nullptr);
+  });
+  scheduler.start();
+  while (scheduler.run_main(10)) {
+  }
+  std::fprintf(stderr, "TG10 bisect %d: loop ended\n", steps);
+  scheduler.finish();
+  std::fprintf(stderr, "TG10 bisect %d: finished\n", steps);
+}
+
+TEST(AuthAnswers, a_bisect_1) {
+  tg10_bisect(1);
+}
+TEST(AuthAnswers, a_bisect_2) {
+  tg10_bisect(2);
+}
+TEST(AuthAnswers, a_bisect_3) {
+  tg10_bisect(3);
+}
+
 // AuthManager on an offline client: its requests go to a sink instead of the network, and the answers are handed
 // to it as made-up queries
 TEST(AuthAnswers, mistyped_email_code_is_tried_again_as_an_email_code) {
