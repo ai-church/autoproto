@@ -79,7 +79,9 @@ NetQueryPtr NetQueryCreator::create(uint64 id, const telegram_api::object_ptr<te
       if ((auth_manager == nullptr || !auth_manager->was_authorized()) && auth_flag == NetQuery::AuthFlag::On &&
           tl_constructor != telegram_api::auth_exportAuthorization::ID &&
           tl_constructor != telegram_api::auth_bindTempAuthKey::ID) {
-        LOG(ERROR) << "Send query before authorization: " << request_for_log(function);
+        // autoproto: by its name only, as any request can carry a name, a text or an access hash
+        auto text = request_for_log(function);
+        LOG(ERROR) << "Send query before authorization: " << text.substr(0, text.find_first_of(" \n{"));
       }
     }
   }

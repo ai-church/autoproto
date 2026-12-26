@@ -186,7 +186,8 @@ parser's error, e.g. `Can't parse the answer to updates.getChannelDifference:
 28 bytes, constructor 0x0badc0de: Unknown constructor found 0x0badc0de at
 byte 4`. No byte of the answer goes to the log, and neither do the request's
 fields. The same holds for an update that does not parse and for a string
-that is not UTF-8 (logged by its size at WARNING). The `raw_mtproto`
+that is not UTF-8 (logged by its size at WARNING), and a request sent before
+authorization is logged by its name only. The `raw_mtproto`
 verbosity, which dumps every packet, is the exception.
 
 ### Auth states
