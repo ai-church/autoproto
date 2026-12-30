@@ -146,8 +146,33 @@ struct Options {
   bool sync_on_updates_too_long = true;  // on updatesTooLong, run updates.getState + updates.getDifference;
                                          // if false, updatesTooLong goes to the update handler
   bool use_network = true;       // false: never connect (for offline tests)
+  bool without_updates = false;  // ask for no updates (below)
 };
 ```
+
+### Asking for no updates
+
+Telegram pushes the account's updates, private messages among them, to every
+connection that has sent a request. With `without_updates = true`:
+
+- every request goes as `invokeWithoutUpdates(query)` (the constructor
+  `0xbf9459b7` in front of it; the answer is the query's own), so the
+  connection is not subscribed to updates; only `auth.bindTempAuthKey` goes
+  as it is;
+- whatever is pushed all the same is dropped where the transport tells an
+  update from an answer (`SessionConnection`, asking `Session::wants_update`),
+  before its message id is checked or it is parsed
+  (`td/telegram/net/WithoutUpdates.h`): no byte of it is read past its first
+  two constructors, and nothing is logged or counted, not even that it came.
+  The only push still parsed is `updateShort` with `updateLoginToken`, which
+  sign-in by QR code needs. `SessionProxy` and `MtprotoClient` drop the same
+  once more, which also takes the `updatesTooLong` a new session makes up;
+- the update handler is never called (the login token excepted), and
+  `sync_on_updates_too_long` has nothing left to act on.
+
+At `VERBOSITY(raw_mtproto)` and above the transport still dumps every packet
+it receives, before it knows what the packet is: never run a session with
+private chats at that level.
 
 ### Methods
 

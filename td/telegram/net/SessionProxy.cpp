@@ -13,6 +13,7 @@
 #include "td/telegram/net/DcId.h"
 #include "td/telegram/net/NetQueryDispatcher.h"
 #include "td/telegram/net/Session.h"
+#include "td/telegram/net/WithoutUpdates.h"
 #include "td/telegram/TdDb.h"
 #include "td/telegram/telegram_api.h"
 #include "td/telegram/UniqueId.h"
@@ -69,15 +70,10 @@ class SessionCallback final : public Session::Callback {
   }
 
   void on_update(BufferSlice &&update, uint64 auth_key_id) final {
-    TlBufferParser parser(&update);
-    auto updates = telegram_api::Updates::fetch(parser);
-    parser.fetch_end();
-    if (parser.get_error()) {
-      // autoproto: the update's size and first constructor, not a dump of it, which can hold messages
-      int32 constructor = update.size() >= 4 ? as<int32>(update.as_slice().begin()) : 0;
-      LOG(ERROR) << "Failed to fetch update: " << parser.get_error() << " at byte " << parser.get_error_pos() << ", "
-                 << update.size() << " bytes, constructor " << format::as_hex(constructor);
-      updates = nullptr;
+    bool dropped = false;
+    auto updates = fetch_pushed_update(update, G()->without_updates(), dropped);
+    if (dropped) {
+      return;  // autoproto: asked for no updates (net/WithoutUpdates.h)
     }
     send_closure_later(G()->td(), &MtprotoClient::on_update, std::move(updates), auth_key_id);
   }

@@ -39,6 +39,7 @@ void MtprotoClient::start_up() {
 
   // Init Global with DC config
   G()->init(options_.dc_id, options_.is_test_dc).ensure();
+  G()->set_without_updates(options_.without_updates);
 
   // Set ourselves as the root actor
   G()->set_td(actor_id(this));
@@ -157,7 +158,23 @@ void MtprotoClient::on_result(NetQueryPtr query) {
   LOG(DEBUG) << "MtprotoClient::on_result for query " << query->id();
 }
 
+namespace {
+// updateShort with updateLoginToken: the one update sign-in by QR code needs
+bool is_login_token_update(const tl_object_ptr<telegram_api::Updates> &updates) {
+  if (updates == nullptr || updates->get_id() != telegram_api::updateShort::ID) {
+    return false;
+  }
+  auto &update = static_cast<const telegram_api::updateShort &>(*updates).update_;
+  return update != nullptr && update->get_id() == telegram_api::updateLoginToken::ID;
+}
+}  // namespace
+
 void MtprotoClient::on_update(tl_object_ptr<telegram_api::Updates> updates, uint64 auth_key_id) {
+  // asked for no updates: only updateShort with updateLoginToken comes this far from a connection, and nothing
+  // made here (the empty updates of a new key) goes on, so that the handler never sees one
+  if (G()->without_updates() && !is_login_token_update(updates)) {
+    return;
+  }
   LOG(INFO) << "MtprotoClient::on_update type_id=" << (updates ? updates->get_id() : 0);
   if (updates && updates->get_id() == telegram_api::updatesTooLong::ID && options_.sync_on_updates_too_long) {
     LOG(INFO) << "Received updatesTooLong — starting one-shot sync";

@@ -66,6 +66,11 @@ class Client {
     // If false, updatesTooLong is passed to the update handler like any other update.
     bool sync_on_updates_too_long = true;
     bool use_network = true;  // false: never connect to Telegram (for offline tests)
+    // Ask for no updates: every request goes as invokeWithoutUpdates, so Telegram does not subscribe the
+    // connection to the account's updates (private messages among them), and whatever is pushed all the same is
+    // dropped before it is parsed, without a log line or a count. The update handler is then never called, and
+    // sync_on_updates_too_long has nothing to act on. Sign-in by QR code still works: its one update is let through.
+    bool without_updates = false;
   };
 
   // Create a new client instance

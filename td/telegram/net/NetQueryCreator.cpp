@@ -11,10 +11,12 @@
 #include "td/telegram/AuthManager.h"
 #include "td/telegram/Global.h"
 #include "td/telegram/MtprotoClient.h"
+#include "td/telegram/net/WithoutUpdates.h"
 #include "td/telegram/telegram_api.h"
 
 #include "td/actor/actor.h"
 
+#include "td/utils/as.h"
 #include "td/utils/buffer.h"
 #include "td/utils/format.h"
 #include "td/utils/Gzip.h"
@@ -52,6 +54,14 @@ NetQueryPtr NetQueryCreator::create(uint64 id, const telegram_api::object_ptr<te
     auto real_size = storer.store(MutableSlice(prefix_str).ubegin());
     CHECK(real_size == prefix_str.size());
   }
+  // autoproto: invokeWithoutUpdates outside everything else (net/WithoutUpdates.h)
+  ActorContext *context = Scheduler::context();
+  if (context != nullptr && context->get_id() == Global::ID && G()->without_updates() &&
+      wrap_without_updates(function.get_id())) {
+    string wrapper(4, '\0');
+    as<int32>(&wrapper[0]) = INVOKE_WITHOUT_UPDATES_ID;
+    prefix_str = wrapper + prefix_str;
+  }
 
   auto storer = DefaultStorer<telegram_api::Function>(function);
   BufferSlice slice(prefix_str.size() + storer.size());
@@ -59,7 +69,7 @@ NetQueryPtr NetQueryCreator::create(uint64 id, const telegram_api::object_ptr<te
   LOG_CHECK(prefix_str.size() + real_size == slice.size())
       << prefix_str.size() << ' ' << real_size << ' ' << slice.size() << ' '
       << format::as_hex_dump<4>(slice.as_slice());
-  if (prefix != nullptr) {
+  if (!prefix_str.empty()) {
     slice.as_mutable_slice().copy_from(prefix_str);
   }
 

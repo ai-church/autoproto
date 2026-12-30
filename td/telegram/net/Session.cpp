@@ -14,6 +14,7 @@
 #include "td/telegram/net/NetQuery.h"
 #include "td/telegram/net/NetQueryDispatcher.h"
 #include "td/telegram/net/NetType.h"
+#include "td/telegram/net/WithoutUpdates.h"
 #include "td/telegram/StateManager.h"
 #include "td/telegram/telegram_api.h"
 #include "td/telegram/UniqueId.h"
@@ -860,6 +861,10 @@ void Session::mark_as_unknown(mtproto::MessageId message_id, Query &query) {
   query.is_unknown_ = true;
   CHECK(message_id != mtproto::MessageId());
   unknown_queries_.insert(message_id);
+}
+
+bool Session::wants_update(Slice packet) {
+  return parse_pushed_update(packet, G()->without_updates());
 }
 
 Status Session::on_update(BufferSlice packet) {

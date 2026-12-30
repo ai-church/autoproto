@@ -10,6 +10,7 @@ set(TD_TEST_SOURCE
   ${CMAKE_CURRENT_SOURCE_DIR}/answer_log.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/qr_login.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/net_query_verifier.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/without_updates.cpp
 
   ${CMAKE_CURRENT_SOURCE_DIR}/data.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/data.h

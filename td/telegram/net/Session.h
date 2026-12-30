@@ -226,6 +226,7 @@ class Session final
   void on_container_sent(mtproto::MessageId container_message_id, vector<mtproto::MessageId> message_ids) final;
 
   Status on_update(BufferSlice packet) final;
+  bool wants_update(Slice packet) final;
 
   void on_message_ack(mtproto::MessageId message_id) final;
   Status on_message_result_ok(mtproto::MessageId message_id, BufferSlice packet, size_t original_size) final;

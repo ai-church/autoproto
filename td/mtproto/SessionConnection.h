@@ -109,6 +109,10 @@ class SessionConnection final
     virtual Status on_pong(double ping_time, double pong_time, double current_time) = 0;
 
     virtual Status on_update(BufferSlice packet) = 0;
+    // autoproto: false drops a pushed update here, unread, unchecked and unlogged (asked for no updates)
+    virtual bool wants_update(Slice packet) {
+      return true;
+    }
 
     virtual void on_message_ack(MessageId message_id) = 0;
     virtual Status on_message_result_ok(MessageId message_id, BufferSlice packet, size_t original_size) = 0;

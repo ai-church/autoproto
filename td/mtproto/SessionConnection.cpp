@@ -551,6 +551,9 @@ Status SessionConnection::on_slice_packet(const MsgInfo &info, Slice packet) {
   };
 
   // It is an update... I hope.
+  if (!callback_->wants_update(packet)) {
+    return Status::OK();  // autoproto: asked for no updates: nothing of it is read or logged, not even its size
+  }
   status = auth_data_->check_update(info.message_id);
   auto recheck_status = auth_data_->recheck_update(info.message_id);
   if (recheck_status.is_error() && recheck_status.code() == 2) {

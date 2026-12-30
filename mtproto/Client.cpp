@@ -54,6 +54,7 @@ Client::Client(Options options) : impl_(std::make_unique<Impl>()) {
   impl_->actor_options.language_code = std::move(options.language_code);
   impl_->actor_options.sync_on_updates_too_long = options.sync_on_updates_too_long;
   impl_->actor_options.use_network = options.use_network;
+  impl_->actor_options.without_updates = options.without_updates;
   impl_->session_data = std::move(options.session_data);
 }
 

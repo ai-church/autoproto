@@ -65,6 +65,7 @@ class MtprotoClient final : public Actor {
     string session_data;  // if non-empty, raw binary session data to restore
     bool sync_on_updates_too_long = true;  // on updatesTooLong, run updates.getState and updates.getDifference
     bool use_network = true;               // false: never connect (for offline tests)
+    bool without_updates = false;          // every request as invokeWithoutUpdates; pushes dropped unparsed
   };
 
   explicit MtprotoClient(Options options);

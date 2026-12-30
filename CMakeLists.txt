@@ -342,6 +342,7 @@ set(TDLIB_SOURCE
   td/telegram/net/Session.cpp
   td/telegram/net/SessionMultiProxy.cpp
   td/telegram/net/SessionProxy.cpp
+  td/telegram/net/WithoutUpdates.cpp
 
   td/telegram/AuthAnswers.h
   td/telegram/AuthManager.h
@@ -390,6 +391,7 @@ set(TDLIB_SOURCE
   td/telegram/net/SessionMultiProxy.h
   td/telegram/net/SessionProxy.h
   td/telegram/net/TempAuthKeyWatchdog.h
+  td/telegram/net/WithoutUpdates.h
 
   ${TL_TD_AUTO_SOURCE}
 

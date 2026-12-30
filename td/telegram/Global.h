@@ -64,6 +64,15 @@ class Global final : public ActorContext {
     return is_test_dc_;
   }
 
+  // autoproto: every request goes as invokeWithoutUpdates, and pushed updates are dropped unparsed
+  // (net/WithoutUpdates.h); set once, before the first request
+  void set_without_updates(bool without_updates) {
+    without_updates_ = without_updates;
+  }
+  bool without_updates() const {
+    return without_updates_;
+  }
+
   NetQueryCreator &net_query_creator() {
     return *net_query_creator_.get();
   }
@@ -245,6 +254,7 @@ class Global final : public ActorContext {
   std::shared_ptr<DhConfig> dh_config_;
 
   bool is_test_dc_ = false;
+  std::atomic<bool> without_updates_{false};
 
   ActorId<AuthManager> auth_manager_;
   ActorId<ConfigManager> config_manager_;
